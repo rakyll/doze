@@ -20,7 +20,7 @@ const usage = `Start, suspend, resume and delete actors on Agent Substrate.
                      [--keep memory|files|volumes] [-- command...]
   doze ls
   doze logs    <name> [-f] [--tail 20]
-  doze exec    <name> [command...]
+  doze exec    <name> [-- command...]
   doze suspend <name>...
   doze resume  <name>... [--revert]
   doze delete  <name>... [--yes]

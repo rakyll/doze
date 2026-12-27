@@ -22,7 +22,7 @@ Create an actor, put it to sleep, and wake it up:
 
 ```bash
 doze create golang:1.27 --name dev
-doze exec dev go version
+doze exec dev -- go version
 doze suspend dev
 doze resume dev
 ```
@@ -35,6 +35,7 @@ doze create alpine -- sleep 1000       # run your own command
 doze ls                                # list actors
 doze logs web-1 -f                     # follow an actor's output
 doze exec web-1                        # open a shell (gVisor workers only)
+doze exec web-1 -- ls /workspace       # or run one command
 doze suspend 'web-*'                   # suspend everything that matches
 doze resume web-1 --revert             # roll a crashed actor back to its last snapshot
 doze delete 'web-*'                    # delete, after asking
