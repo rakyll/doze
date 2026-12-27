@@ -9,8 +9,11 @@ import (
 	"crypto/x509"
 	"encoding/json"
 	"encoding/pem"
+	"io"
 	"math/big"
 	"net"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"testing"
@@ -81,18 +84,39 @@ func TestConnectDirectly(t *testing.T) {
 	defer srv.Stop()
 
 	call := func(bundle string) error {
-		// A kubectl that signs in but refuses to port-forward.
-		dir := t.TempDir()
+		// A cluster that signs doze in, but has nothing to port-forward to.
 		list, _ := json.Marshal(map[string]any{"items": []any{map[string]any{
 			"spec": map[string]string{"signerName": trustSigner, "trustBundle": bundle}}}})
-		script := "#!/bin/sh\ncase $1 in\ncreate) echo secret ;;\nget) /bin/cat <<'EOF'\n" + string(list) + "\nEOF\n;;\n*) echo unexpected $1 >&2; exit 1 ;;\nesac\n"
-		if err := os.WriteFile(filepath.Join(dir, "kubectl"), []byte(script), 0o755); err != nil {
+		cluster := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			switch r.Method + " " + r.URL.Path {
+			case "POST /api/v1/namespaces/ate-system/serviceaccounts/ate-client/token":
+				io.WriteString(w, `{"kind":"TokenRequest","apiVersion":"authentication.k8s.io/v1","status":{"token":"secret"}}`)
+			case "GET /apis/certificates.k8s.io/v1beta1/clustertrustbundles":
+				w.Write(list)
+			case "GET /apis/certificates.k8s.io/v1/clustertrustbundles": // an older cluster
+				w.WriteHeader(http.StatusNotFound)
+			default:
+				t.Errorf("unexpected %s %s", r.Method, r.URL)
+				w.WriteHeader(http.StatusForbidden)
+			}
+		}))
+		defer cluster.Close()
+		kubeconfig := filepath.Join(t.TempDir(), "config")
+		if err := os.WriteFile(kubeconfig, []byte(`{"kind":"Config","apiVersion":"v1","current-context":"c",
+"contexts":[{"name":"c","context":{"cluster":"k","user":"u"}}],"users":[{"name":"u","user":{}}],
+"clusters":[{"name":"k","cluster":{"server":"`+cluster.URL+`"}}]}`), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		t.Setenv("PATH", dir)
+		t.Setenv("KUBECONFIG", kubeconfig)
+		t.Setenv("PATH", "") // no kubectl
+		k, err := newKube("")
+		if err != nil || k.name != "c" {
+			t.Fatal(k, err)
+		}
 		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 		defer cancel()
-		conn, err := connect(ctx, "", lis.Addr().String())
+		conn, err := connect(ctx, k, lis.Addr().String())
 		if err != nil {
 			t.Fatal(err)
 		}

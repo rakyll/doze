@@ -12,7 +12,7 @@ Give `doze` a container image and it runs it as an actor. Suspend the actor when
 
 ## Quick start
 
-You'll need an Agent Substrate cluster that `kubectl` can reach.
+You'll need an Agent Substrate cluster in your kubeconfig.
 
 ```bash
 go install github.com/rakyll/doze@latest
@@ -48,7 +48,7 @@ doze delete 'web-*'                    # delete, after asking
 
 By default, a suspend saves memory and files. Use `doze create --keep files` to save only files, or `--keep volumes` to save only `/workspace`.
 
-`doze` reaches the control plane through a `kubectl` port-forward. To connect directly, set its address (`kubectl` is still used to sign in):
+`doze` reaches the control plane through a port-forward. To connect directly, set its address:
 
 ```bash
 export SUBSTRATE_ENDPOINT=substrate.example.com:443

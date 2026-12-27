@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"io"
 	"strings"
@@ -64,31 +63,12 @@ func TestLogsMergeWorkersInOrder(t *testing.T) {
 	}
 }
 
-func TestExitFilter(t *testing.T) {
-	for _, tc := range []struct {
-		writes []string
-		code   int
-		want   string
-	}{
-		{[]string{"oops\n", "command terminated with exit code 7\n"}, 7, "oops\n"},
-		{[]string{"no newlinecommand terminated with exit code 7\n"}, 7, "no newline"},
-		{[]string{"command terminated with exit code 7\n", "more"}, 0, "command terminated with exit code 7\nmore"},
-		{[]string{"command terminated with exit code 7\n"}, 0, "command terminated with exit code 7\n"},
-	} {
-		var b bytes.Buffer
-		f := &exitFilter{w: &b}
-		for _, w := range tc.writes {
-			f.Write([]byte(w))
-		}
-		if f.finish(tc.code); b.String() != tc.want {
-			t.Errorf("%q: %q", tc.writes, b.String())
-		}
-	}
-}
-
 func TestExecNeverAsksForATerminal(t *testing.T) {
-	for _, a := range execArgs(pod{"ns", "p"}, "u", "main", "T=1", []string{"sh"}) {
-		if strings.HasPrefix(a, "-") && a != "-root" && strings.Contains(a, "t") {
+	if execOptions("c", []string{"sh"}, true).TTY {
+		t.Fatal("a terminal would crash the actor")
+	}
+	for _, a := range inActor("u", "main", "T=1", []string{"sh"}) {
+		if a == "-t" || strings.HasPrefix(a, "-tty") || strings.HasPrefix(a, "--tty") {
 			t.Fatalf("%q would crash the actor", a)
 		}
 	}

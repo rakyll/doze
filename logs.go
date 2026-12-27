@@ -23,37 +23,8 @@ import (
 
 type pod struct{ namespace, name string }
 
-// podLogs streams a worker pod's log with kubectl's timestamps.
+// podLogs streams a worker pod's log, with a timestamp before each line.
 type podLogs func(ctx context.Context, p pod, since time.Time, follow bool) (io.ReadCloser, error)
-
-func kubectlLogs(kubeContext string) podLogs {
-	return func(ctx context.Context, p pod, since time.Time, follow bool) (io.ReadCloser, error) {
-		cmd := kubectl(ctx, kubeContext, "logs", "-n", p.namespace, p.name, "--timestamps",
-			"--since-time="+since.UTC().Format(time.RFC3339), fmt.Sprintf("--follow=%t", follow))
-		var stderr strings.Builder
-		cmd.Stderr = &stderr
-		out, err := cmd.StdoutPipe()
-		if err != nil {
-			return nil, err
-		}
-		if err := cmd.Start(); err != nil {
-			return nil, err
-		}
-		return &process{out, func() error {
-			if err := cmd.Wait(); err != nil && ctx.Err() == nil {
-				return fmt.Errorf("reading the log of worker %s: %s", p.name, strings.TrimSpace(stderr.String()))
-			}
-			return nil
-		}}, nil
-	}
-}
-
-type process struct {
-	io.Reader
-	wait func() error
-}
-
-func (p *process) Close() error { return p.wait() }
 
 type logLine struct {
 	at   time.Time

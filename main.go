@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
-	"strings"
 	"syscall"
 
 	flag "github.com/spf13/pflag"
@@ -43,7 +42,7 @@ Every command also takes:
 With exec, put these before the actor's name.
 
 Set SUBSTRATE_ENDPOINT to the control API's host:port to connect to it directly
-instead of through a kubectl port-forward. kubectl is still needed.
+instead of through a port-forward.
 `
 
 func main() {
@@ -139,14 +138,18 @@ func run(ctx context.Context, args []string) error {
 	// Canceling this on the way out also ends the port-forward.
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	conn, err := connect(ctx, kubeContext, os.Getenv("SUBSTRATE_ENDPOINT"))
+	k, err := newKube(kubeContext)
+	if err != nil {
+		return err
+	}
+	conn, err := connect(ctx, k, os.Getenv("SUBSTRATE_ENDPOINT"))
 	if err != nil {
 		return err
 	}
 	defer conn.Close()
 	c := &commands{
 		api:      &substrate{control: ateapipb.NewControlClient(conn), atespace: atespace},
-		atespace: atespace, out: os.Stdout, errOut: os.Stderr, podLogs: kubectlLogs(kubeContext),
+		atespace: atespace, out: os.Stdout, errOut: os.Stderr, podLogs: k.logs,
 	}
 	switch cmd {
 	case "create":
@@ -160,13 +163,13 @@ func run(ctx context.Context, args []string) error {
 		if len(command) > 0 && command[0] == "--" {
 			command = command[1:]
 		}
-		return c.exec(ctx, kubeContext, rest[0], command)
+		return c.exec(ctx, k, rest[0], command)
 	case "suspend":
 		return c.suspend(ctx, rest)
 	case "resume":
 		return c.resume(ctx, rest, revert)
 	case "revert":
-		return c.revert(ctx, rest, yes, confirm(ctx, kubeContext))
+		return c.revert(ctx, rest, yes, confirm(k.name))
 	case "tag":
 		switch {
 		case deleteTag:
@@ -176,24 +179,17 @@ func run(ctx context.Context, args []string) error {
 		}
 		return c.tag(ctx, rest[0], rest[1])
 	default:
-		return c.delete(ctx, rest, yes, confirm(ctx, kubeContext))
+		return c.delete(ctx, rest, yes, confirm(k.name))
 	}
 }
 
 // confirm asks on the terminal, and refuses when there is nobody to ask.
-func confirm(ctx context.Context, kubeContext string) func(string) (bool, error) {
+func confirm(cluster string) func(string) (bool, error) {
 	return func(question string) (bool, error) {
 		if fi, err := os.Stdin.Stat(); err != nil || fi.Mode()&os.ModeCharDevice == 0 {
 			return false, errors.New("using a pattern here needs --yes when there is no terminal to ask on")
 		}
-		if kubeContext == "" {
-			out, err := kubectlOutput(ctx, "", "config", "current-context")
-			if err != nil {
-				return false, err
-			}
-			kubeContext = strings.TrimSpace(string(out))
-		}
-		fmt.Fprintf(os.Stderr, "%s on %s? [y/N] ", question, kubeContext)
+		fmt.Fprintf(os.Stderr, "%s on %s? [y/N] ", question, cluster)
 		var answer string
 		fmt.Scanln(&answer)
 		return answer == "y" || answer == "yes", nil

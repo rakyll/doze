@@ -1,22 +1,21 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"errors"
 	"fmt"
-	"io"
 	"os"
-	"os/exec"
 	"os/signal"
 	"path"
-	"regexp"
 	"strconv"
 	"syscall"
 	"time"
 
 	ateapipb "go.ate.dev/substrate/api/ateapi/v1"
 	"golang.org/x/term"
+	"k8s.io/client-go/util/exec"
 )
 
 // exitCode is returned by a remote command that failed; doze exits with it.
@@ -24,16 +23,12 @@ type exitCode int
 
 func (e exitCode) Error() string { return "exit code " + strconv.Itoa(int(e)) }
 
-// execArgs builds the kubectl arguments that run command in an actor. The worker
-// runs actors with gVisor's runsc, which can add a process to one, so nothing has
-// to be installed in the image.
-//
-// Never add kubectl's -t here: handing runsc exec a terminal kills the sandbox,
-// and with it the actor (seen with gVisor release-20261207.3).
-func execArgs(p pod, uid, container, tag string, command []string) []string {
+// inActor returns the command for a worker pod that runs command in an actor.
+// The worker runs actors with gVisor's runsc, which can add a process to one, so
+// nothing has to be installed in the image.
+func inActor(uid, container, tag string, command []string) []string {
 	dir := "/var/lib/ate/actors/" + uid
-	args := []string{"exec", "-i", "-n", p.namespace, p.name, "--",
-		dir + "/sandbox-assets/gvisor/runsc", "-root", dir + "/runsc-state", "exec"}
+	args := []string{dir + "/sandbox-assets/gvisor/runsc", "-root", dir + "/runsc-state", "exec"}
 	if tag != "" {
 		args = append(args, "-env", tag)
 	}
@@ -45,7 +40,7 @@ func execArgs(p pod, uid, container, tag string, command []string) []string {
 // don't match the ones inside the container.
 const signalScript = `for p in /proc/[0-9]*; do grep -q "$1" $p/environ 2>/dev/null && kill -$2 ${p#/proc/}; done; true`
 
-func (c *commands) exec(ctx context.Context, kubeContext, name string, command []string) error {
+func (c *commands) exec(ctx context.Context, k *kube, name string, command []string) error {
 	a, err := c.one(ctx, name)
 	if err != nil {
 		return err
@@ -80,46 +75,34 @@ func (c *commands) exec(ctx context.Context, kubeContext, name string, command [
 	}
 
 	uid, tag := a.GetMetadata().GetUid(), "DOZE_EXEC="+rand.Text()
-	run := kubectl(context.Background(), kubeContext, execArgs(p, uid, container, tag, command)...)
-	// Keep the terminal's Ctrl-C away from kubectl, which would only disconnect
-	// and leave the command running. Not reading the terminal directly matters
-	// too: a process group in the background isn't allowed to.
-	run.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	stdin, err := run.StdinPipe()
-	if err != nil {
-		return err
-	}
-	stderr := &exitFilter{w: c.errOut}
-	run.Stdout, run.Stderr = c.out, stderr
 	signals := make(chan os.Signal, 4)
 	signal.Notify(signals, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	defer signal.Stop(signals)
-	if err := run.Start(); err != nil {
-		return err
-	}
-	go func() {
-		io.Copy(stdin, os.Stdin)
-		stdin.Close()
-	}()
+	// Ctrl-C cancels ctx, which would only disconnect and leave the command
+	// running, so the command gets a context of its own.
+	life, hangUp := context.WithCancel(context.Background())
+	defer hangUp()
 	done := make(chan error, 1)
-	go func() { done <- run.Wait() }()
+	go func() { done <- k.exec(life, p, inActor(uid, container, tag, command), os.Stdin, c.out, c.errOut) }()
 
 	send := func(sig string) error {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
-		_, err := kubectlOutput(ctx, kubeContext, execArgs(p, uid, container, "", []string{"sh", "-c", signalScript, "sh", tag, sig})...)
+		var said bytes.Buffer
+		err := k.exec(ctx, p, inActor(uid, container, "", []string{"sh", "-c", signalScript, "sh", tag, sig}), nil, &said, &said)
+		if err != nil && said.Len() > 0 {
+			err = fmt.Errorf("%w: %s", err, bytes.TrimSpace(said.Bytes()))
+		}
 		return err
 	}
 	var last time.Time
 	for {
 		select {
 		case err := <-done:
-			var exit *exec.ExitError
-			if errors.As(err, &exit) && exit.ExitCode() > 0 {
-				stderr.finish(exit.ExitCode())
-				return exitCode(exit.ExitCode())
+			var exit exec.CodeExitError
+			if errors.As(err, &exit) {
+				return exitCode(exit.Code)
 			}
-			stderr.finish(0)
 			return err
 		case sig := <-signals:
 			// Ctrl-C interrupts the command. A second one within a second, or
@@ -134,7 +117,7 @@ func (c *commands) exec(ctx context.Context, kubeContext, name string, command [
 				stop = true
 			}
 			if stop {
-				syscall.Kill(-run.Process.Pid, syscall.SIGKILL)
+				hangUp()
 				<-done
 				return exitCode(130)
 			}
@@ -143,29 +126,3 @@ func (c *commands) exec(ctx context.Context, kubeContext, name string, command [
 }
 
 var interactive = map[string]bool{"sh": true, "ash": true, "bash": true, "dash": true, "zsh": true}
-
-var kubectlExit = regexp.MustCompile(`command terminated with exit code (\d+)\n$`)
-
-// exitFilter drops the line kubectl adds to stderr when a command fails.
-type exitFilter struct {
-	w    io.Writer
-	held []byte
-}
-
-func (f *exitFilter) Write(b []byte) (int, error) {
-	out := append(f.held, b...)
-	f.held = nil
-	if i := kubectlExit.FindIndex(out); i != nil {
-		out, f.held = out[:i[0]], append([]byte(nil), out[i[0]:]...)
-	}
-	if _, err := f.w.Write(out); err != nil {
-		return 0, err
-	}
-	return len(b), nil
-}
-
-func (f *exitFilter) finish(code int) {
-	if m := kubectlExit.FindSubmatch(f.held); m != nil && string(m[1]) != strconv.Itoa(code) {
-		f.w.Write(f.held) // the command's own words
-	}
-}
