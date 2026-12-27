@@ -25,6 +25,9 @@ type Commands struct {
 	Out, ErrOut io.Writer
 }
 
+// full is how to write a name in a command, with its atespace if needed.
+func (c *Commands) full(name string) string { return provider.FullName(c.Atespace, name) }
+
 // reason drops the "rpc error: code = ..." wrapping from an API error.
 func reason(err error) string {
 	if s, ok := status.FromError(err); ok && errors.Unwrap(err) == nil {
@@ -48,9 +51,9 @@ func (c *Commands) each(ctx context.Context, names []string, fn func(ctx context
 			defer mu.Unlock()
 			if err != nil {
 				failed++
-				fmt.Fprintf(c.ErrOut, "%s  %s\n", name, reason(err))
+				fmt.Fprintf(c.ErrOut, "%s  %s\n", c.full(name), reason(err))
 			} else {
-				fmt.Fprintf(c.Out, "%s  %s\n", name, msg)
+				fmt.Fprintf(c.Out, "%s  %s\n", c.full(name), msg)
 			}
 			return nil
 		})
@@ -94,16 +97,17 @@ func (c *Commands) Create(ctx context.Context, s provider.Spec) error {
 	})
 }
 
+// Ls lists the actors in every atespace.
 func (c *Commands) Ls(ctx context.Context) error {
-	actors, err := c.Provider.List(ctx)
+	actors, err := c.Provider.ListAll(ctx)
 	if err != nil {
 		return err
 	}
 	if len(actors) == 0 {
-		fmt.Fprintf(c.ErrOut, "No actors in %s.\n", c.Atespace)
+		fmt.Fprintln(c.ErrOut, "No actors.")
 		return nil
 	}
-	slices.SortFunc(actors, func(a, b provider.Actor) int { return strings.Compare(a.Name, b.Name) })
+	slices.SortFunc(actors, func(a, b provider.Actor) int { return compareNames(a.Atespace, a.Name, b.Atespace, b.Name) })
 	w := tabwriter.NewWriter(c.Out, 0, 0, 2, ' ', 0)
 	fmt.Fprintln(w, "NAME\tSTATE\tIMAGE\tCPU\tMEMORY\tAGE")
 	for _, a := range actors {
@@ -114,9 +118,22 @@ func (c *Commands) Ls(ctx context.Context) error {
 		if a.MemBytes > 0 {
 			mem = provider.FormatMemory(a.MemBytes)
 		}
-		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\n", a.Name, a.State, cmp.Or(a.Image, "-"), cpu, mem, age(time.Since(a.Created)))
+		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\n", provider.FullName(a.Atespace, a.Name), a.State, cmp.Or(a.Image, "-"), cpu, mem, age(time.Since(a.Created)))
 	}
 	return w.Flush()
+}
+
+// compareNames sorts by atespace, with the default one first, and then by name.
+func compareNames(aSpace, a, bSpace, b string) int {
+	if aSpace != bSpace {
+		switch provider.DefaultAtespace {
+		case aSpace:
+			return -1
+		case bSpace:
+			return 1
+		}
+	}
+	return cmp.Or(strings.Compare(aSpace, bSpace), strings.Compare(a, b))
 }
 
 func age(d time.Duration) string {

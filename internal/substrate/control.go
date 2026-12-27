@@ -39,16 +39,16 @@ func all[T any](page func(*ateapipb.ListOptions) ([]T, string, error)) (out []T,
 	}
 }
 
-func (s *controlAPI) Actors(ctx context.Context) ([]*ateapipb.Actor, error) {
+func (s *controlAPI) Actors(ctx context.Context, atespace string) ([]*ateapipb.Actor, error) {
 	return all(func(o *ateapipb.ListOptions) ([]*ateapipb.Actor, string, error) {
-		r, err := s.control.ListActors(ctx, &ateapipb.ListActorsRequest{Atespace: s.atespace, Options: o})
+		r, err := s.control.ListActors(ctx, &ateapipb.ListActorsRequest{Atespace: atespace, Options: o})
 		return r.GetActors(), r.GetNextPageToken(), err
 	})
 }
 
-func (s *controlAPI) Templates(ctx context.Context) ([]*ateapipb.ActorTemplate, error) {
+func (s *controlAPI) Templates(ctx context.Context, atespace string) ([]*ateapipb.ActorTemplate, error) {
 	return all(func(o *ateapipb.ListOptions) ([]*ateapipb.ActorTemplate, string, error) {
-		r, err := s.control.ListActorTemplates(ctx, &ateapipb.ListActorTemplatesRequest{Atespace: s.atespace, Options: o})
+		r, err := s.control.ListActorTemplates(ctx, &ateapipb.ListActorTemplatesRequest{Atespace: atespace, Options: o})
 		return r.GetActorTemplates(), r.GetNextPageToken(), err
 	})
 }
@@ -76,9 +76,9 @@ func (s *controlAPI) Create(ctx context.Context, name, template, tag string) err
 	return err
 }
 
-func (s *controlAPI) Tags(ctx context.Context) ([]*ateapipb.Tag, error) {
+func (s *controlAPI) Tags(ctx context.Context, atespace string) ([]*ateapipb.Tag, error) {
 	return all(func(o *ateapipb.ListOptions) ([]*ateapipb.Tag, string, error) {
-		r, err := s.control.ListTags(ctx, &ateapipb.ListTagsRequest{Atespace: s.atespace, Options: o})
+		r, err := s.control.ListTags(ctx, &ateapipb.ListTagsRequest{Atespace: atespace, Options: o})
 		return r.GetTags(), r.GetNextPageToken(), err
 	})
 }

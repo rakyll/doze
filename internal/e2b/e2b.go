@@ -76,17 +76,24 @@ func (s sandbox) actor() provider.Actor {
 	if s.State == "paused" {
 		st = provider.StatePaused
 	}
-	return provider.Actor{Name: s.Metadata[nameKey], State: st, Image: s.Metadata[imageKey],
+	return provider.Actor{Atespace: s.Metadata[spaceKey], Name: s.Metadata[nameKey], State: st, Image: s.Metadata[imageKey],
 		CPUMilli: s.CPU * 1000, MemBytes: s.MemoryMB << 20, Created: created, Native: s}
 }
 
-// sandboxes returns this atespace's, or only those called name.
-func (e *Provider) sandboxes(ctx context.Context, name string) (out []sandbox, err error) {
-	filter := url.Values{spaceKey: {e.atespace}}
+// sandboxes returns an atespace's, or only those called name. Without an
+// atespace, it returns doze's in all of them.
+func (e *Provider) sandboxes(ctx context.Context, atespace, name string) (out []sandbox, err error) {
+	filter := url.Values{}
+	if atespace != "" {
+		filter.Set(spaceKey, atespace)
+	}
 	if name != "" {
 		filter.Set(nameKey, name)
 	}
-	q := url.Values{"metadata": {filter.Encode()}, "state": {"running,paused"}, "limit": {"100"}}
+	q := url.Values{"state": {"running,paused"}, "limit": {"100"}}
+	if len(filter) > 0 {
+		q.Set("metadata", filter.Encode())
+	}
 	for {
 		var page []sandbox
 		h, err := e.Call(ctx, "GET", "/v2/sandboxes?"+q.Encode(), nil, &page)
@@ -95,7 +102,8 @@ func (e *Provider) sandboxes(ctx context.Context, name string) (out []sandbox, e
 		}
 		// Checked again here, because delete acts on what this returns.
 		for _, s := range page {
-			if n := s.Metadata[nameKey]; n != "" && s.Metadata[spaceKey] == e.atespace && (name == "" || n == name) {
+			n, in := s.Metadata[nameKey], s.Metadata[spaceKey]
+			if n != "" && in != "" && (atespace == "" || in == atespace) && (name == "" || n == name) {
 				out = append(out, s)
 			}
 		}
@@ -108,7 +116,7 @@ func (e *Provider) sandboxes(ctx context.Context, name string) (out []sandbox, e
 }
 
 func (e *Provider) find(ctx context.Context, name string) (sandbox, error) {
-	all, err := e.sandboxes(ctx, name)
+	all, err := e.sandboxes(ctx, e.atespace, name)
 	if err != nil {
 		return sandbox{}, err
 	}
@@ -121,8 +129,14 @@ func (e *Provider) find(ctx context.Context, name string) (sandbox, error) {
 	return sandbox{}, fmt.Errorf("%d E2B sandboxes have this name; delete all but one at https://e2b.dev/dashboard", len(all))
 }
 
-func (e *Provider) List(ctx context.Context) (out []provider.Actor, err error) {
-	all, err := e.sandboxes(ctx, "")
+func (e *Provider) List(ctx context.Context) ([]provider.Actor, error) {
+	return e.list(ctx, e.atespace)
+}
+
+func (e *Provider) ListAll(ctx context.Context) ([]provider.Actor, error) { return e.list(ctx, "") }
+
+func (e *Provider) list(ctx context.Context, atespace string) (out []provider.Actor, err error) {
+	all, err := e.sandboxes(ctx, atespace, "")
 	for _, s := range all {
 		out = append(out, s.actor())
 	}
@@ -266,7 +280,7 @@ func (e *Provider) ensureTemplate(ctx context.Context, b build, cpu, memoryMB in
 // pauses it.
 func (e *Provider) create(ctx context.Context, name, template, image string) error {
 	taken := errors.New("already exists")
-	if all, err := e.sandboxes(ctx, name); err != nil {
+	if all, err := e.sandboxes(ctx, e.atespace, name); err != nil {
 		return err
 	} else if len(all) > 0 {
 		return taken
@@ -282,7 +296,7 @@ func (e *Provider) create(ctx context.Context, name, template, image string) err
 	}
 	// Someone else may have picked the same name meanwhile. Both can end up
 	// giving way, but never neither.
-	all, err := e.sandboxes(ctx, name)
+	all, err := e.sandboxes(ctx, e.atespace, name)
 	if err == nil && slices.ContainsFunc(all, func(other sandbox) bool { return other.ID != s.ID }) {
 		err = taken
 	}

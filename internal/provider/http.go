@@ -116,7 +116,18 @@ func ActorPrefix(atespace string) (string, error) {
 	if strings.Contains(atespace, "--") { // or it could look like another atespace
 		return "", fmt.Errorf("atespace %q can't have two dashes in a row with this provider", atespace)
 	}
-	return "doze-" + atespace + "--", nil
+	return NamePrefix + atespace + "--", nil
+}
+
+// NamePrefix starts every name that ActorPrefix makes.
+const NamePrefix = "doze-"
+
+// SplitActorName takes apart a name that starts with an ActorPrefix. ok is false
+// if it doesn't, so it isn't doze's.
+func SplitActorName(s string) (atespace, name string, ok bool) {
+	s, ok = strings.CutPrefix(s, NamePrefix)
+	atespace, name, found := strings.Cut(s, "--")
+	return atespace, name, ok && found && atespace != "" && name != ""
 }
 
 // Plain makes a message out of a JSON value that may be a string or an object.

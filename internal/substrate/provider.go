@@ -21,9 +21,10 @@ import (
 )
 
 // api is what doze needs from Substrate's control API, within one atespace.
+// Only the lists take another, or "" for all.
 type api interface {
-	Actors(ctx context.Context) ([]*ateapipb.Actor, error)
-	Templates(ctx context.Context) ([]*ateapipb.ActorTemplate, error)
+	Actors(ctx context.Context, atespace string) ([]*ateapipb.Actor, error)
+	Templates(ctx context.Context, atespace string) ([]*ateapipb.ActorTemplate, error)
 	Workers(ctx context.Context) ([]*ateapipb.Worker, error)
 	// EnsureTemplate returns the name of a template for spec. idle reports that
 	// the image has nothing to run, so the template just sleeps.
@@ -37,7 +38,7 @@ type api interface {
 	// Aborted if the actor has changed since a was read.
 	Revert(ctx context.Context, a *ateapipb.Actor) error
 	Delete(ctx context.Context, name string) error
-	Tags(ctx context.Context) ([]*ateapipb.Tag, error)
+	Tags(ctx context.Context, atespace string) ([]*ateapipb.Tag, error)
 	CreateTag(ctx context.Context, actor, tag string) error
 	DeleteTag(ctx context.Context, tag string) error
 }
@@ -65,8 +66,8 @@ var Uuid = regexp.MustCompile(`^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$`)
 
 // actors leaves out the ones Substrate briefly runs itself, named with a UUID,
 // to warm up each new template.
-func (p *Provider) actors(ctx context.Context) ([]*ateapipb.Actor, error) {
-	actors, err := p.api.Actors(ctx)
+func (p *Provider) actors(ctx context.Context, atespace string) ([]*ateapipb.Actor, error) {
+	actors, err := p.api.Actors(ctx, atespace)
 	return slices.DeleteFunc(actors, func(a *ateapipb.Actor) bool { return Uuid.MatchString(a.GetMetadata().GetName()) }), err
 }
 
@@ -81,31 +82,39 @@ func fromSubstrate(a *ateapipb.Actor) provider.Actor {
 		state = string(provider.StateResuming)
 	}
 	return provider.Actor{
-		Name:    a.GetMetadata().GetName(),
-		State:   provider.ActorState(state),
-		Crash:   a.GetStatus().GetCrash().GetMessage(),
-		Created: a.GetMetadata().GetCreateTime().AsTime(),
-		Native:  a,
+		Atespace: a.GetMetadata().GetAtespace(),
+		Name:     a.GetMetadata().GetName(),
+		State:    provider.ActorState(state),
+		Crash:    a.GetStatus().GetCrash().GetMessage(),
+		Created:  a.GetMetadata().GetCreateTime().AsTime(),
+		Native:   a,
 	}
 }
 
 func (p *Provider) List(ctx context.Context) ([]provider.Actor, error) {
-	actors, err := p.actors(ctx)
+	return p.list(ctx, p.atespace)
+}
+
+func (p *Provider) ListAll(ctx context.Context) ([]provider.Actor, error) { return p.list(ctx, "") }
+
+func (p *Provider) list(ctx context.Context, atespace string) ([]provider.Actor, error) {
+	actors, err := p.actors(ctx, atespace)
 	if err != nil || len(actors) == 0 {
 		return nil, err
 	}
-	tmpls, err := p.api.Templates(ctx)
+	tmpls, err := p.api.Templates(ctx, atespace)
 	if err != nil {
 		return nil, err
 	}
-	byName := map[string]*ateapipb.ActorTemplate{}
+	type key struct{ atespace, name string }
+	byName := map[key]*ateapipb.ActorTemplate{}
 	for _, t := range tmpls {
-		byName[t.GetMetadata().GetName()] = t
+		byName[key{t.GetMetadata().GetAtespace(), t.GetMetadata().GetName()}] = t
 	}
 	var out []provider.Actor
 	for _, from := range actors {
 		a := fromSubstrate(from)
-		if t := byName[from.GetActorTemplate().GetName()]; t != nil {
+		if t := byName[key{from.GetActorTemplate().GetAtespace(), from.GetActorTemplate().GetName()}]; t != nil {
 			if cs := t.GetContainers(); len(cs) > 0 {
 				a.Image, _, _ = strings.Cut(cs[0].GetImage(), "@")
 			}
@@ -214,15 +223,19 @@ func saved(s *ateapipb.Snapshot) bool {
 
 // ownTags returns the tags people made. Substrate also tags the snapshot it
 // warms up for each template; those come from its own actors and are left out.
-func (p *Provider) ownTags(ctx context.Context) ([]*ateapipb.Tag, error) {
-	all, err := p.api.Tags(ctx)
+func (p *Provider) ownTags(ctx context.Context, atespace string) ([]*ateapipb.Tag, error) {
+	all, err := p.api.Tags(ctx, atespace)
 	return slices.DeleteFunc(slices.Clone(all), func(t *ateapipb.Tag) bool { return Uuid.MatchString(t.GetSourceActor().GetName()) }), err
 }
 
-func (p *Provider) Tags(ctx context.Context) (out []provider.Tag, err error) {
-	all, err := p.ownTags(ctx)
+func (p *Provider) Tags(ctx context.Context) ([]provider.Tag, error) { return p.tags(ctx, p.atespace) }
+
+func (p *Provider) AllTags(ctx context.Context) ([]provider.Tag, error) { return p.tags(ctx, "") }
+
+func (p *Provider) tags(ctx context.Context, atespace string) (out []provider.Tag, err error) {
+	all, err := p.ownTags(ctx, atespace)
 	for _, t := range all {
-		out = append(out, provider.Tag{Name: t.GetMetadata().GetName(), From: t.GetSourceActor().GetName(),
+		out = append(out, provider.Tag{Atespace: t.GetMetadata().GetAtespace(), Name: t.GetMetadata().GetName(), From: t.GetSourceActor().GetName(),
 			Ready: saved(t.GetStatus().GetSnapshot()), Created: t.GetMetadata().GetCreateTime().AsTime()})
 	}
 	return out, err
@@ -235,7 +248,7 @@ func (p *Provider) CreateTag(ctx context.Context, actor, tag string) error {
 // DeleteTag refuses to delete a tag that holds the only snapshot of an actor,
 // which is so until an actor created from it has run and been paused.
 func (p *Provider) DeleteTag(ctx context.Context, name string) error {
-	actors, err := p.actors(ctx)
+	actors, err := p.actors(ctx, p.atespace)
 	if err != nil {
 		return err
 	}
@@ -245,7 +258,7 @@ func (p *Provider) DeleteTag(ctx context.Context, name string) error {
 			return s.GetOwner() == ateapipb.SnapshotOwner_SNAPSHOT_OWNER_ACTOR && saved(s)
 		})
 		if a.GetSourceTag().GetName() == name && !own {
-			users = append(users, a.GetMetadata().GetName())
+			users = append(users, provider.FullName(p.atespace, a.GetMetadata().GetName()))
 		}
 	}
 	if len(users) > 0 {
@@ -258,7 +271,7 @@ func (p *Provider) DeleteTag(ctx context.Context, name string) error {
 // fromTag returns the template a tag was taken under, which is the only one its
 // actors can use.
 func (p *Provider) fromTag(ctx context.Context, name string) (*ateapipb.ActorTemplate, error) {
-	tags, err := p.ownTags(ctx)
+	tags, err := p.ownTags(ctx, p.atespace)
 	if err != nil {
 		return nil, err
 	}
@@ -266,7 +279,7 @@ func (p *Provider) fromTag(ctx context.Context, name string) (*ateapipb.ActorTem
 	if i < 0 {
 		return nil, fmt.Errorf("no tag named %q in %s", name, p.atespace)
 	}
-	tmpls, err := p.api.Templates(ctx)
+	tmpls, err := p.api.Templates(ctx, p.atespace)
 	if err != nil {
 		return nil, err
 	}
@@ -306,7 +319,7 @@ func (p *Provider) Exec(ctx context.Context, to provider.Actor, env, command []s
 	if class := a.GetStatus().GetWorkerAssignment().GetSandboxRuntime().GetSandboxClass(); class != "" && class != "gvisor" {
 		return nil, fmt.Errorf("exec only works on gVisor workers, and %s runs on %s", to.Name, class)
 	}
-	tmpls, err := p.api.Templates(ctx)
+	tmpls, err := p.api.Templates(ctx, p.atespace)
 	if err != nil {
 		return nil, err
 	}

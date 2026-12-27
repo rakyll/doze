@@ -13,10 +13,10 @@ import (
 
 var completed = &ateapipb.SnapshotStorage{State: ateapipb.SnapshotStorageState_SNAPSHOT_STORAGE_STATE_COMPLETED}
 
-func (f *fake) Tags(context.Context) ([]*ateapipb.Tag, error) { return f.tags, nil }
+func (f *fake) Tags(context.Context, string) ([]*ateapipb.Tag, error) { return f.tags, nil }
 
 func (f *fake) CreateTag(_ context.Context, actor, tag string) error {
-	f.tags = append(f.tags, &ateapipb.Tag{Metadata: &ateapipb.ResourceMetadata{Name: tag}, SourceActor: &ateapipb.ObjectRef{Name: actor},
+	f.tags = append(f.tags, &ateapipb.Tag{Metadata: &ateapipb.ResourceMetadata{Atespace: "t", Name: tag}, SourceActor: &ateapipb.ObjectRef{Name: actor},
 		Status: &ateapipb.TagStatus{ActorTemplateUid: "tmpl-uid", Snapshot: &ateapipb.Snapshot{DurableSnapshot: completed}}})
 	return nil
 }
@@ -30,7 +30,7 @@ func (f *fake) DeleteTag(_ context.Context, tag string) error {
 
 func TestTagNeedsAPausedActor(t *testing.T) {
 	c, f, _ := setup(map[string]ateapipb.ActorState{"up": running, "down": crashed, "dev": suspended})
-	if err := c.Tag(t.Context(), "up", "v1"); err == nil || !strings.Contains(err.Error(), "doze pause up") {
+	if err := c.Tag(t.Context(), "up", "v1"); err == nil || !strings.Contains(err.Error(), "doze pause t/up") {
 		t.Error(err)
 	}
 	if err := c.Tag(t.Context(), "down", "v1"); err == nil || !strings.Contains(err.Error(), "doze exec") {
@@ -61,7 +61,7 @@ func TestDeleteTagKeepsTheOnlySnapshot(t *testing.T) {
 	c, f, out := setup(map[string]ateapipb.ActorState{"copy": running})
 	f.CreateTag(t.Context(), "dev", "v1")
 	f.from = map[string]string{"copy": "v1"}
-	if c.DeleteTags(t.Context(), []string{"v1"}) == nil || len(f.tags) != 1 || !strings.Contains(out.String(), "only snapshot of copy") {
+	if c.DeleteTags(t.Context(), []string{"v1"}) == nil || len(f.tags) != 1 || !strings.Contains(out.String(), "only snapshot of t/copy") {
 		t.Fatal(out)
 	}
 	f.own = map[string]bool{"copy": true}

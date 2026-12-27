@@ -2,6 +2,7 @@
 package modal
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"errors"
@@ -29,15 +30,18 @@ import (
 // calls this alpha, so it may change.
 type Provider struct {
 	Client *modalsdk.Client
-	app    string
+	app    string // appPrefix and the atespace
 	log    io.Writer
 	// conn is the SDK's connection. The SDK can't tell whether a persistent
 	// sandbox is paused, so doze reads that with the call it uses for lists.
 	conn atomic.Pointer[grpc.ClientConn]
+	// env is the Modal environment the SDK uses, which it doesn't say either.
+	env atomic.Pointer[string]
 }
 
 const (
-	imageTag = "doze-image" // the tag that has the image's name
+	appPrefix = provider.NamePrefix
+	imageTag  = "doze-image" // the tag that has the image's name
 	// modalLife is how long a sandbox runs before Modal pauses it, idle or not.
 	// It is the most that Modal allows.
 	life = 24 * time.Hour
@@ -45,11 +49,15 @@ const (
 
 // New reads the variables, or the file, that Modal's own tools use.
 func New(atespace string, log io.Writer) (*Provider, error) {
-	m := &Provider{app: "doze-" + atespace, log: log}
+	m := &Provider{app: appPrefix + atespace, log: log}
 	var err error
 	m.Client, err = modalsdk.NewClientWithOptions(&modalsdk.ClientParams{GRPCUnaryInterceptors: []grpc.UnaryClientInterceptor{
 		func(ctx context.Context, method string, req, reply any, cc *grpc.ClientConn, invoke grpc.UnaryInvoker, opts ...grpc.CallOption) error {
 			m.conn.CompareAndSwap(nil, cc)
+			if r, ok := req.(*pb.AppGetOrCreateRequest); ok {
+				env := r.GetEnvironmentName()
+				m.env.Store(&env)
+			}
 			return invoke(ctx, method, req, reply, cc, opts...)
 		}}})
 	if err != nil {
@@ -86,8 +94,41 @@ func (m *Provider) List(ctx context.Context) (out []provider.Actor, err error) {
 	if err != nil {
 		return nil, fmt.Errorf("Modal: %w", err)
 	}
+	return m.listApp(ctx, app.AppID, m.app)
+}
+
+func (m *Provider) ListAll(ctx context.Context) (out []provider.Actor, err error) {
+	ids := map[string]string{}                          // by name
+	app, err := m.Client.Apps.FromName(ctx, m.app, nil) // also sets conn and env
+	var none modalsdk.NotFoundError
+	if err == nil {
+		ids[m.app] = app.AppID
+	} else if !errors.As(err, &none) {
+		return nil, fmt.Errorf("Modal: %w", err)
+	}
+	apps, err := pb.NewModalClientClient(m.conn.Load()).AppList(ctx, pb.AppListRequest_builder{EnvironmentName: *m.env.Load()}.Build())
+	if err != nil {
+		return nil, fmt.Errorf("Modal: %w", err)
+	}
+	for _, a := range apps.GetApps() {
+		name := cmp.Or(a.GetName(), a.GetDescription())
+		if strings.HasPrefix(name, appPrefix) && ids[name] == "" && a.GetState() != pb.AppState_APP_STATE_STOPPED {
+			ids[name] = a.GetAppId()
+		}
+	}
+	for name, id := range ids {
+		actors, err := m.listApp(ctx, id, name)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, actors...)
+	}
+	return out, nil
+}
+
+func (m *Provider) listApp(ctx context.Context, id, app string) (out []provider.Actor, err error) {
 	for token := ""; ; {
-		page, err := pb.NewModalClientClient(m.conn.Load()).SandboxListPage(ctx, pb.SandboxListPageRequest_builder{AppId: app.AppID, PageToken: token}.Build())
+		page, err := pb.NewModalClientClient(m.conn.Load()).SandboxListPage(ctx, pb.SandboxListPageRequest_builder{AppId: id, PageToken: token}.Build())
 		if err != nil {
 			return nil, fmt.Errorf("Modal: %w", err)
 		}
@@ -95,6 +136,7 @@ func (m *Provider) List(ctx context.Context) (out []provider.Actor, err error) {
 			// Sandboxes without the tag aren't doze's and are left alone.
 			if s := e.GetSxSandbox(); s != nil && !s.HasTerminatedAt() {
 				if a := toActor(s); a.Name != "" && a.Image != "" {
+					a.Atespace = strings.TrimPrefix(app, appPrefix)
 					out = append(out, a)
 				}
 			}

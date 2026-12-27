@@ -254,9 +254,16 @@ func TestTensorlake(t *testing.T) {
 type renamed struct{ *Provider }
 
 func (r renamed) List(ctx context.Context) ([]provider.Actor, error) {
-	all, err := r.Provider.List(ctx)
+	return rename(r.Provider.List(ctx))
+}
+
+func (r renamed) ListAll(ctx context.Context) ([]provider.Actor, error) {
+	return rename(r.Provider.ListAll(ctx))
+}
+
+func rename(all []provider.Actor, err error) ([]provider.Actor, error) {
 	for i := range all {
-		if all[i].Image != "image" {
+		if all[i].Image != "image" && all[i].Atespace != "u" {
 			return nil, fmt.Errorf("unexpected image %q", all[i].Image)
 		}
 		all[i].Image = "app:1"

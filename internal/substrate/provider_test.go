@@ -24,15 +24,16 @@ const (
 )
 
 type fake struct {
-	mu      sync.Mutex
-	actors  map[string]ateapipb.ActorState
-	exited  bool // programs have exited, unnoticed
-	tags    []*ateapipb.Tag
-	from    map[string]string // the tag each actor was created from
-	own     map[string]bool   // actors with a snapshot of their own
-	stuck   string            // an actor that can't be resumed
-	reverts int
-	rescued bool
+	mu        sync.Mutex
+	actors    map[string]ateapipb.ActorState
+	exited    bool // programs have exited, unnoticed
+	tags      []*ateapipb.Tag
+	from      map[string]string // the tag each actor was created from
+	own       map[string]bool   // actors with a snapshot of their own
+	stuck     string            // an actor that can't be resumed
+	reverts   int
+	rescued   bool
+	elsewhere bool // another atespace has an actor
 }
 
 func (f *fake) set(name string, s ateapipb.ActorState) error {
@@ -46,7 +47,7 @@ func (f *fake) EnsureTemplate(context.Context, provider.Spec) (string, bool, err
 	return "tmpl", false, nil
 }
 
-func (f *fake) Templates(context.Context) ([]*ateapipb.ActorTemplate, error) {
+func (f *fake) Templates(context.Context, string) ([]*ateapipb.ActorTemplate, error) {
 	return []*ateapipb.ActorTemplate{{Metadata: &ateapipb.ResourceMetadata{Name: "tagged", Uid: "tmpl-uid"},
 		Resources: &ateapipb.ResourceRequirements{Limits: &ateapipb.Resources{CpuMillicores: 2000, MemoryBytes: 1 << 30}}}}, nil
 }
@@ -56,7 +57,7 @@ func (f *fake) Workers(context.Context) ([]*ateapipb.Worker, error) {
 }
 
 func ateActor(name string, s ateapipb.ActorState) *ateapipb.Actor {
-	return &ateapipb.Actor{Metadata: &ateapipb.ResourceMetadata{Name: name, Uid: "uid-" + name}, Status: &ateapipb.ActorStatus{State: s}}
+	return &ateapipb.Actor{Metadata: &ateapipb.ResourceMetadata{Atespace: "t", Name: name, Uid: "uid-" + name}, Status: &ateapipb.ActorStatus{State: s}}
 }
 
 func (f *fake) actor(name string) *ateapipb.Actor {
@@ -71,9 +72,14 @@ func (f *fake) actor(name string) *ateapipb.Actor {
 	return a
 }
 
-func (f *fake) Actors(context.Context) (out []*ateapipb.Actor, _ error) {
+func (f *fake) Actors(_ context.Context, atespace string) (out []*ateapipb.Actor, _ error) {
 	for n := range f.actors {
 		out = append(out, f.actor(n))
+	}
+	if atespace == "" && f.elsewhere {
+		a := ateActor("dev", running)
+		a.Metadata.Atespace = "u"
+		out = append(out, a)
 	}
 	return out, nil
 }
@@ -255,5 +261,16 @@ func TestResumeRevertsOnlyCrashedActors(t *testing.T) {
 	time.AfterFunc(50*time.Millisecond, func() { f.set("a", suspended) })
 	if a, err := c.Started(t.Context(), "a"); err != nil || a.State != provider.StateRunning || f.reverts != 0 {
 		t.Error(a, err, f.reverts)
+	}
+}
+
+func TestLsHasEveryAtespace(t *testing.T) {
+	c, f, out := setup(map[string]ateapipb.ActorState{"dev": suspended})
+	f.elsewhere = true
+	if err := c.Ls(t.Context()); err != nil || !strings.Contains(out.String(), "t/dev  paused") || !strings.Contains(out.String(), "u/dev  running") {
+		t.Fatal(err, out)
+	}
+	if err := c.Delete(t.Context(), []string{"*"}, true, nil); err != nil || strings.Contains(out.String(), "u/dev  deleted") {
+		t.Fatal(err, out)
 	}
 }

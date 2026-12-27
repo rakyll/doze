@@ -23,6 +23,7 @@ var ErrCpArgs = errors.New("cp copies between this machine and an actor, for exa
 
 // CpArgs are the two sides of a copy. Exactly one of them is in the actor.
 type CpArgs struct {
+	Atespace      string
 	Actor         string
 	Local, Remote string
 	Upload        bool
@@ -41,15 +42,25 @@ func ParseCp(args []string) (CpArgs, error) {
 	if up {
 		a = CpArgs{Actor: to, Local: args[0], Remote: toPath, Upload: true}
 	}
+	var err error
+	if a.Atespace, a.Actor, err = provider.SplitName(a.Actor); err != nil {
+		return CpArgs{}, err
+	}
 	return a, provider.ValidName("actor", a.Actor)
 }
 
-// splitRemote takes name:path apart. As with scp, a slash before the colon
-// makes it a local path.
+// splitRemote takes name:path and atespace/name:path apart. Any other slash
+// before the colon makes it a local path, such as ./a:b.
 func splitRemote(s string) (name, p string, ok bool) {
 	name, p, ok = strings.Cut(s, ":")
-	if !ok || strings.Contains(name, "/") {
+	if !ok {
 		return "", "", false
+	}
+	if strings.Contains(name, "/") {
+		_, actor, err := provider.SplitName(name)
+		if err != nil || provider.ValidName("actor", actor) != nil {
+			return "", "", false
+		}
 	}
 	if p == "" {
 		p = "."
@@ -109,14 +120,14 @@ func (c *Commands) upload(ctx context.Context, a CpArgs) error {
 		dir, name = trimmed, lastName(filepath.ToSlash(a.Local))
 	case "file":
 		if info.IsDir() || trimmed != a.Remote {
-			return fmt.Errorf("%s in %s is not a directory", a.Remote, a.Actor)
+			return fmt.Errorf("%s in %s is not a directory", a.Remote, c.full(a.Actor))
 		}
 	case "new":
 		if !info.IsDir() && trimmed != a.Remote {
-			return fmt.Errorf("%s has no directory %s", a.Actor, a.Remote)
+			return fmt.Errorf("%s has no directory %s", c.full(a.Actor), a.Remote)
 		}
 	default:
-		return fmt.Errorf("%s has no directory %s", a.Actor, dir)
+		return fmt.Errorf("%s has no directory %s", c.full(a.Actor), dir)
 	}
 
 	r, w := io.Pipe()
@@ -138,7 +149,7 @@ func (c *Commands) upload(ctx context.Context, a CpArgs) error {
 		return packErr // the cause of any error in the actor
 	}
 	if err == nil && packErr != nil {
-		err = fmt.Errorf("%s stopped before the copy was complete", a.Actor)
+		err = fmt.Errorf("%s stopped before the copy was complete", c.full(a.Actor))
 	}
 	return err
 }
@@ -349,7 +360,7 @@ func (c *Commands) runIn(ctx context.Context, a provider.Actor, command []string
 	}
 	// doze exits silently with an ExitCode, which isn't enough here.
 	if code := provider.ExitCode(0); errors.As(err, &code) {
-		return fmt.Errorf("copying failed in %s (%s from %s)", a.Name, code, command[0])
+		return fmt.Errorf("copying failed in %s (%s from %s)", c.full(a.Name), code, command[0])
 	}
 	return err
 }

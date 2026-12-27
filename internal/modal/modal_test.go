@@ -30,6 +30,7 @@ type fake struct {
 	pb.UnimplementedModalClientServer
 	url    string
 	layers [][]string
+	all    bool // the apps were listed
 }
 
 // fakeRouter runs commands in Modal's sandboxes.
@@ -56,6 +57,20 @@ func (f *fake) AppGetOrCreate(_ context.Context, r *pb.AppGetOrCreateRequest) (*
 		return nil, status.Error(codes.NotFound, "no app")
 	}
 	return pb.AppGetOrCreateResponse_builder{AppId: "ap-" + r.GetAppName()}.Build(), nil
+}
+
+func (f *fake) AppList(_ context.Context, r *pb.AppListRequest) (*pb.AppListResponse, error) {
+	f.Mu.Lock()
+	defer f.Mu.Unlock()
+	if r.GetEnvironmentName() != "staging" {
+		f.T.Error("lists the apps of another environment", r)
+	}
+	f.all = true
+	out := pb.AppListResponse_builder{}
+	for _, name := range []string{"doze-t", "doze-u", "other"} {
+		out.Apps = append(out.Apps, pb.AppListResponse_AppListItem_builder{AppId: "ap-" + name, Name: name, State: pb.AppState_APP_STATE_DEPLOYED}.Build())
+	}
+	return out.Build(), nil
 }
 
 func (f *fake) ImageGetOrCreate(_ context.Context, r *pb.ImageGetOrCreateRequest) (*pb.ImageGetOrCreateResponse, error) {
@@ -89,6 +104,10 @@ func (f *fake) access(s *providertest.Sandbox) *pb.SxSandboxSessionAccess {
 func (f *fake) SandboxListPage(_ context.Context, r *pb.SandboxListPageRequest) (*pb.SandboxListPageResponse, error) {
 	f.Mu.Lock()
 	defer f.Mu.Unlock()
+	if f.all && r.GetAppId() == "ap-doze-u" {
+		return pb.SandboxListPageResponse_builder{Sandboxes: []*pb.SandboxEntry{
+			pb.SandboxEntry_builder{SxSandbox: f.info("web-1", &providertest.Sandbox{State: "paused", Image: "x"})}.Build()}}.Build(), nil
+	}
 	if r.GetAppId() != "ap-doze-t" {
 		f.T.Error("lists another atespace", r)
 	}
@@ -218,7 +237,7 @@ func setup(t *testing.T) (*cli.Commands, *fake, *bytes.Buffer) {
 	pb.RegisterTaskCommandRouterServer(srv, fakeRouter{Cloud: f.Cloud})
 	go srv.Serve(l)
 	for k, v := range map[string]string{"MODAL_SERVER_URL": "http://" + l.Addr().String(), "MODAL_TOKEN_ID": "id", "MODAL_TOKEN_SECRET": "secret",
-		"MODAL_IMAGE_BUILDER_VERSION": "2025.06", "MODAL_CONFIG_PATH": t.TempDir() + "/none", "MODAL_LOGLEVEL": "ERROR"} {
+		"MODAL_IMAGE_BUILDER_VERSION": "2025.06", "MODAL_CONFIG_PATH": t.TempDir() + "/none", "MODAL_LOGLEVEL": "ERROR", "MODAL_ENVIRONMENT": "staging"} {
 		t.Setenv(k, v)
 	}
 	out := &bytes.Buffer{}

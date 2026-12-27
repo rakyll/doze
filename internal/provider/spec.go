@@ -46,6 +46,48 @@ func ValidName(kind, s string) error {
 	return nil
 }
 
+// DefaultAtespace is where the names without an atespace are.
+const DefaultAtespace = "default"
+
+// FullName is how people write a name: with its atespace, unless that is the
+// default one.
+func FullName(atespace, name string) string {
+	if atespace == DefaultAtespace {
+		return name
+	}
+	return atespace + "/" + name
+}
+
+// SplitName is the reverse of FullName. The name is empty in "atespace/".
+func SplitName(s string) (atespace, name string, err error) {
+	atespace, name, ok := strings.Cut(s, "/")
+	if !ok {
+		return DefaultAtespace, s, nil
+	}
+	if strings.Contains(name, "/") {
+		return "", "", fmt.Errorf("%q must look like name or atespace/name", s)
+	}
+	return atespace, name, ValidName("atespace", atespace)
+}
+
+// SplitNames takes the atespace off names, which must all have the same one.
+func SplitNames(full []string) (atespace string, names []string, err error) {
+	for i, s := range full {
+		a, name, err := SplitName(s)
+		if err != nil {
+			return "", nil, err
+		}
+		if name == "" {
+			return "", nil, fmt.Errorf("%q has no name in it", s)
+		}
+		if i > 0 && a != atespace {
+			return "", nil, fmt.Errorf("%s and %s are in different atespaces, %s and %s; a command works in one at a time", full[0], s, atespace, a)
+		}
+		atespace, names = a, append(names, name)
+	}
+	return atespace, names, nil
+}
+
 func (s Spec) Validate() error {
 	cpu, mem := s.Limits() // zero when they don't parse
 	switch {

@@ -135,7 +135,7 @@ func Answer(w http.ResponseWriter, code int, v any) {
 }
 
 // CheckLifecycle does what every provider has to support. others are sandboxes
-// that aren't doze's.
+// that aren't this atespace's, among them u/web-1.
 func CheckLifecycle(t *testing.T, c *cli.Commands, f *Cloud, out *bytes.Buffer, s provider.Spec, others int) {
 	t.Helper()
 	ctx := t.Context()
@@ -167,7 +167,7 @@ func CheckLifecycle(t *testing.T, c *cli.Commands, f *Cloud, out *bytes.Buffer, 
 		t.Fatal(err, out, states())
 	}
 	out.Reset()
-	if err := c.Ls(ctx); err != nil || strings.Count(out.String(), "\n") != 3 || !strings.Contains(out.String(), "app:1") || strings.Contains(out.String(), "sha256") {
+	if err := c.Ls(ctx); err != nil || strings.Count(out.String(), "\n") != 4 || !strings.Contains(out.String(), "t/web-1 ") || !strings.Contains(out.String(), "u/web-1 ") || !strings.Contains(out.String(), "app:1") || strings.Contains(out.String(), "sha256") {
 		t.Fatal(err, out)
 	}
 	if err := c.Exec(ctx, "web-2", nil, []string{"sh", "-c", "exit 4"}); err == nil || err.Error() != "exit code 4" || states() != "web-1=running web-2=running " {

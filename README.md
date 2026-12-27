@@ -51,6 +51,21 @@ doze delete 'web-*'                    # delete, after asking
 
 Run `doze help` for all the flags.
 
+### Atespaces
+
+Actors and tags live in an atespace, which keeps them apart from others. Outside the one called `default`, put the atespace in front of the name:
+
+```bash
+doze create nginx --name myatespace/web-1
+doze exec myatespace/web-1 -- ls /
+doze cp ./site myatespace/web-1:/workspace
+doze pause 'myatespace/web-*'
+doze tag myatespace/web-1 myatespace/v1
+doze ls                                # lists every atespace
+```
+
+`doze ls` and `doze tag` list every atespace. Other commands work in one at a time.
+
 ## Providers
 
 Choose a provider with `DOZE_PROVIDER`, and give `doze` its credentials in the environment:

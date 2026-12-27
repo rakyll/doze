@@ -50,9 +50,14 @@ pause and delete accept patterns, such as 'web-*' (quote them).
 On Agent Substrate, resuming a crashed actor takes it back to its last snapshot,
 losing later changes.
 
+Actors and tags live in an atespace. Outside the one called default, it goes in
+front of every name: myatespace/web, 'myatespace/web-*', myatespace/web:/path. A
+command works in one atespace at a time, but ls and tag list all of them. create
+--name myatespace/ picks a name there. To copy a local file with a colon in its
+name, start its path with ./
+
 Every command also takes:
-  -a, --atespace <name>   where the actors live (default "default")
-      --context <name>    Kubernetes context (default: the current one)
+  --context <name>   Kubernetes context (default: the current one)
 With exec, put flags before the command.
 
 --env can be repeated, and --env NAME copies the value from your environment.
@@ -93,9 +98,8 @@ func run(ctx context.Context, args []string) error {
 		return nil
 	}
 	cmd := args[0]
-	atespace, kubeContext := "default", ""
+	var kubeContext string
 	fs := cli.NewFlags(cmd)
-	fs.StringVarP(&atespace, "atespace", "a", atespace, "atespace the actors live in")
 	fs.StringVar(&kubeContext, "context", "", "Kubernetes context (default: the current one)")
 	var spec provider.Spec
 	var yes, deleteTag bool
@@ -105,7 +109,7 @@ func run(ctx context.Context, args []string) error {
 		fs.StringVar(&spec.CPU, "cpu", "1", "CPU limit, such as 500m or 2")
 		fs.StringVar(&spec.Memory, "memory", "1Gi", "memory limit, such as 512Mi or 4Gi")
 		fs.StringVar(&spec.Keep, "keep", "rootfs", "what survives a pause: memory (all files and running processes), rootfs (all files), or workspace (only /workspace)")
-		fs.StringVar(&spec.Name, "name", "", "actor name (default: from the image)")
+		fs.StringVar(&spec.Name, "name", "", "actor name, or atespace/name (default: from the image)")
 		fs.StringVar(&spec.From, "from", "", "start from a tag instead of an image, with its settings")
 		fs.BoolVar(&spec.Resume, "resume", false, "resume the actor right after creating it")
 	case "ls", "cp":
@@ -141,9 +145,6 @@ func run(ctx context.Context, args []string) error {
 	if i := fs.ArgsLenAtDash(); cmd == "create" && i >= 0 {
 		rest, spec.Command = rest[:i], rest[i:]
 	}
-	if err := provider.ValidName("atespace", atespace); err != nil {
-		return err
-	}
 	var cp cli.CpArgs
 	if cmd == "cp" {
 		if cp, err = cli.ParseCp(rest); err != nil {
@@ -165,6 +166,23 @@ func run(ctx context.Context, args []string) error {
 		return errors.New("ls takes no arguments")
 	case cmd != "create" && cmd != "ls" && cmd != "tag" && len(rest) == 0:
 		return fmt.Errorf("%s needs at least one actor name", cmd)
+	}
+	atespace := provider.DefaultAtespace
+	switch {
+	case cmd == "create":
+		atespace, err = splitSpec(&spec)
+	case cmd == "cp":
+		atespace = cp.Atespace
+	case cmd == "exec":
+		var names []string
+		if atespace, names, err = provider.SplitNames(rest[:1]); err == nil {
+			rest[0] = names[0]
+		}
+	case len(rest) > 0:
+		atespace, rest, err = provider.SplitNames(rest)
+	}
+	if err != nil {
+		return err
 	}
 	if cmd == "create" {
 		if spec.From == "" {
@@ -206,6 +224,24 @@ func run(ctx context.Context, args []string) error {
 	default:
 		return c.Delete(ctx, rest, yes, cli.Confirm(where))
 	}
+}
+
+// splitSpec takes the atespace off the names in spec. An actor is in the same
+// one as the tag it is made from.
+func splitSpec(spec *provider.Spec) (atespace string, err error) {
+	name, from := spec.Name, spec.From
+	if atespace, spec.Name, err = provider.SplitName(name); err != nil || from == "" {
+		return atespace, err
+	}
+	tagAtespace, names, err := provider.SplitNames([]string{from})
+	if err != nil {
+		return "", err
+	}
+	if name != "" && atespace != tagAtespace {
+		return "", fmt.Errorf("--name %s is in the atespace %s, but the tag %s is in %s; an actor must be in its tag's atespace", name, atespace, from, tagAtespace)
+	}
+	spec.From = names[0]
+	return tagAtespace, nil
 }
 
 // newProvider sets up the provider that DOZE_PROVIDER names. where says which

@@ -18,15 +18,18 @@ import (
 
 func TestParseCp(t *testing.T) {
 	for args, want := range map[string]CpArgs{
-		"x dev:/y":     {Actor: "dev", Local: "x", Remote: "/y", Upload: true},
-		"dev: .":       {Actor: "dev", Local: ".", Remote: "."},
-		"./a:b dev:-c": {Actor: "dev", Local: "./a:b", Remote: "./-c", Upload: true},
+		"x dev:/y":       {Atespace: "default", Actor: "dev", Local: "x", Remote: "/y", Upload: true},
+		"dev: .":         {Atespace: "default", Actor: "dev", Local: ".", Remote: "."},
+		"x team/dev:/y":  {Atespace: "team", Actor: "dev", Local: "x", Remote: "/y", Upload: true},
+		"team/dev:/y x":  {Atespace: "team", Actor: "dev", Local: "x", Remote: "/y"},
+		"./t/a:b dev:/y": {Atespace: "default", Actor: "dev", Local: "./t/a:b", Remote: "/y", Upload: true},
+		"./a:b dev:-c":   {Atespace: "default", Actor: "dev", Local: "./a:b", Remote: "./-c", Upload: true},
 	} {
 		if got, err := ParseCp(strings.Fields(args)); err != nil || got != want {
 			t.Errorf("%s: %+v %v", args, got, err)
 		}
 	}
-	for _, args := range []string{"x", "x y", "a:x b:y", "x y a:z", "Bad_Name:x y", ":x y"} {
+	for _, args := range []string{"x", "x y", "a:x b:y", "x y a:z", "Bad_Name:x y", "a/b/c:x y", "team/:x y", ":x y"} {
 		if _, err := ParseCp(strings.Fields(args)); err == nil {
 			t.Errorf("accepted %s", args)
 		}

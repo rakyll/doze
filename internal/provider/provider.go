@@ -24,6 +24,8 @@ type Provider interface {
 	Name() string
 	// List returns the actors people made, not any the provider runs for itself.
 	List(ctx context.Context) ([]Actor, error)
+	// ListAll is List for every atespace. All other methods stay in one.
+	ListAll(ctx context.Context) ([]Actor, error)
 	// Get returns errNotFound when there is no such actor.
 	Get(ctx context.Context, name string) (Actor, error)
 	// Prepare does what all actors made from spec share, and fails if none could
@@ -43,6 +45,8 @@ type Provider interface {
 
 type Tagger interface {
 	Tags(ctx context.Context) ([]Tag, error)
+	// AllTags is Tags for every atespace.
+	AllTags(ctx context.Context) ([]Tag, error)
 	// CreateTag saves a paused actor.
 	CreateTag(ctx context.Context, actor, tag string) error
 	// DeleteTag fails if that would lose an actor's only snapshot.
@@ -71,6 +75,7 @@ const (
 )
 
 type Actor struct {
+	Atespace string // always set by ListAll
 	Name     string
 	State    ActorState
 	Crash    string // why it crashed
@@ -82,9 +87,9 @@ type Actor struct {
 }
 
 type Tag struct {
-	Name, From string
-	Ready      bool
-	Created    time.Time
+	Atespace, Name, From string
+	Ready                bool
+	Created              time.Time
 }
 
 // Process is a command running in an actor.

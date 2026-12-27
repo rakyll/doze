@@ -66,7 +66,8 @@ type sandbox struct {
 	Reason       string          `json:"termination_reason"`
 }
 
-func (s sandbox) actor(prefix string) provider.Actor {
+func (s sandbox) actor() provider.Actor {
+	atespace, name, _ := provider.SplitActorName(s.Name)
 	st := provider.ActorState(s.Status)
 	switch s.Status {
 	case "pending":
@@ -76,11 +77,17 @@ func (s sandbox) actor(prefix string) provider.Actor {
 	case "suspended", "resume_failed": // which leaves the saved state, and can be tried again
 		st = provider.StatePaused
 	}
-	return provider.Actor{Name: strings.TrimPrefix(s.Name, prefix), State: st, Image: labelOf(s.Image),
+	return provider.Actor{Atespace: atespace, Name: name, State: st, Image: labelOf(s.Image),
 		CPUMilli: int64(s.Resources.CPUs*1000 + 0.5), MemBytes: s.Resources.MemoryMB << 20, Created: time.UnixMilli(s.Created), Native: s}
 }
 
-func (t *Provider) List(ctx context.Context) (out []provider.Actor, err error) {
+func (t *Provider) List(ctx context.Context) ([]provider.Actor, error) { return t.list(ctx, t.prefix) }
+
+func (t *Provider) ListAll(ctx context.Context) ([]provider.Actor, error) {
+	return t.list(ctx, provider.NamePrefix)
+}
+
+func (t *Provider) list(ctx context.Context, prefix string) (out []provider.Actor, err error) {
 	q := url.Values{"limit": {"100"}}
 	for {
 		var page struct {
@@ -91,8 +98,8 @@ func (t *Provider) List(ctx context.Context) (out []provider.Actor, err error) {
 			return nil, err
 		}
 		for _, s := range page.Sandboxes {
-			if strings.HasPrefix(s.Name, t.prefix) && s.Status != "terminated" {
-				out = append(out, s.actor(t.prefix))
+			if _, _, ok := provider.SplitActorName(s.Name); ok && strings.HasPrefix(s.Name, prefix) && s.Status != "terminated" {
+				out = append(out, s.actor())
 			}
 		}
 		if page.Next == "" {
@@ -120,7 +127,7 @@ func (t *Provider) Get(ctx context.Context, name string) (provider.Actor, error)
 	if err != nil {
 		return provider.Actor{}, err
 	}
-	return s.actor(t.prefix), nil
+	return s.actor(), nil
 }
 
 // size rounds up to what can be asked for. Tensorlake has 1 to 8 GiB of memory for each CPU.

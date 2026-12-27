@@ -23,6 +23,14 @@ func (b basic) List(context.Context) (out []provider.Actor, _ error) {
 	return out, nil
 }
 
+func (b basic) ListAll(ctx context.Context) ([]provider.Actor, error) {
+	all, err := b.List(ctx)
+	for i := range all {
+		all[i].Atespace = "t"
+	}
+	return append(all, provider.Actor{Atespace: "default", Name: "z"}, provider.Actor{Atespace: "b", Name: "c"}), err
+}
+
 func (b basic) Get(_ context.Context, name string) (provider.Actor, error) {
 	if b[name] == "" {
 		return provider.Actor{}, provider.ErrNotFound
@@ -66,6 +74,13 @@ func TestProviderWithoutExtras(t *testing.T) {
 	}
 	if err := c.Ls(ctx); err != nil || !strings.Contains(out.String(), "running") {
 		t.Fatal(err, out)
+	}
+	var names []string
+	for _, line := range strings.Split(strings.TrimSpace(out.String()[strings.Index(out.String(), "NAME"):]), "\n")[1:] {
+		names = append(names, strings.Fields(line)[0])
+	}
+	if got := strings.Join(names, " "); got != "z b/c t/a" {
+		t.Fatal(got)
 	}
 	if err := c.Pause(ctx, []string{"a"}); err != nil || b["a"] != provider.StatePaused {
 		t.Fatal(err, b)

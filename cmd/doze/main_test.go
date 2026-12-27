@@ -3,6 +3,8 @@ package main
 import (
 	"strings"
 	"testing"
+
+	"github.com/rakyll/doze/internal/provider"
 )
 
 func TestProviderChoice(t *testing.T) {
@@ -20,5 +22,57 @@ func TestProviderChoice(t *testing.T) {
 	t.Setenv("DOZE_PROVIDER", "e2b")
 	if err := run(t.Context(), []string{"ls", "--context", "x"}); err == nil || !strings.Contains(err.Error(), "--context is for") {
 		t.Error(err)
+	}
+}
+
+func TestAtespaceInNames(t *testing.T) {
+	t.Setenv("DOZE_PROVIDER", "other") // so that good arguments get no further
+	for line, want := range map[string]string{
+		"ls":                               "",
+		"ls team/":                         "ls takes no arguments",
+		"ls -a team":                       "unknown shorthand",
+		"tag":                              "",
+		"tag team/":                        "tag takes",
+		"tag team":                         "tag takes",
+		"tag team/a team/v1":               "",
+		"tag team/a v1":                    "different atespaces",
+		"tag delete team/":                 "has no name",
+		"exec team/a -- ls /x":             "",
+		"exec team/ -- ls":                 "has no name",
+		"exec a/b/c -- ls":                 "must look like",
+		"pause team/a team/b-*":            "",
+		"pause a default/b":                "",
+		"pause a team/b":                   "different atespaces",
+		"delete team/":                     "has no name",
+		"cp x team/a:/y":                   "",
+		"create nginx --name team/a":       "",
+		"create nginx --name team/":        "",
+		"create nginx --name team/A":       "actor name",
+		"create --from team/v1":            "",
+		"create --from team/v1 --name a":   "must be in its tag's atespace",
+		"create --from v1 --name team/a":   "must be in its tag's atespace",
+		"create --from team/ --name team/": "has no name",
+	} {
+		if want == "" {
+			want = "DOZE_PROVIDER"
+		}
+		if err := run(t.Context(), strings.Fields(line)); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: %v", line, err)
+		}
+	}
+}
+
+func TestSplitSpec(t *testing.T) {
+	for _, tc := range []struct{ name, from, want string }{
+		{"", "", "default||"},
+		{"team/a", "", "team|a|"},
+		{"team/", "", "team||"},
+		{"", "team/v1", "team||v1"},
+		{"team/a", "team/v1", "team|a|v1"},
+	} {
+		s := provider.Spec{Name: tc.name, From: tc.from}
+		if a, err := splitSpec(&s); err != nil || a+"|"+s.Name+"|"+s.From != tc.want {
+			t.Errorf("%+v: %s %+v %v", tc, a, s, err)
+		}
 	}
 }

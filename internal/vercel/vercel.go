@@ -70,13 +70,14 @@ type sandbox struct {
 	Created  int64  `json:"createdAt"` // milliseconds
 }
 
-func (s sandbox) actor(prefix string) provider.Actor {
+func (s sandbox) actor() provider.Actor {
+	atespace, name, _ := provider.SplitActorName(s.Name)
 	st := provider.ActorState(s.Status)
 	if s.Status == "stopped" {
 		st = provider.StatePaused
 	}
 	image, _, _ := strings.Cut(s.Image, "@")
-	return provider.Actor{Name: strings.TrimPrefix(s.Name, prefix), State: st, Image: image,
+	return provider.Actor{Atespace: atespace, Name: name, State: st, Image: image,
 		CPUMilli: s.CPUs * 1000, MemBytes: s.MemoryMB << 20, Created: time.UnixMilli(s.Created), Native: s}
 }
 
@@ -90,8 +91,14 @@ func (v *Provider) session(id, rest string) string {
 	return "/v2/sandboxes/sessions/" + url.PathEscape(id) + rest + "?" + url.Values{"teamId": {v.team}}.Encode()
 }
 
-func (v *Provider) List(ctx context.Context) (out []provider.Actor, err error) {
-	q := url.Values{"teamId": {v.team}, "project": {v.project}, "limit": {"50"}, "sortBy": {"name"}, "namePrefix": {v.prefix}}
+func (v *Provider) List(ctx context.Context) ([]provider.Actor, error) { return v.list(ctx, v.prefix) }
+
+func (v *Provider) ListAll(ctx context.Context) ([]provider.Actor, error) {
+	return v.list(ctx, provider.NamePrefix)
+}
+
+func (v *Provider) list(ctx context.Context, prefix string) (out []provider.Actor, err error) {
+	q := url.Values{"teamId": {v.team}, "project": {v.project}, "limit": {"50"}, "sortBy": {"name"}, "namePrefix": {prefix}}
 	for {
 		var page struct {
 			Sandboxes  []sandbox
@@ -101,8 +108,8 @@ func (v *Provider) List(ctx context.Context) (out []provider.Actor, err error) {
 			return nil, err
 		}
 		for _, s := range page.Sandboxes {
-			if strings.HasPrefix(s.Name, v.prefix) {
-				out = append(out, s.actor(v.prefix))
+			if _, _, ok := provider.SplitActorName(s.Name); ok && strings.HasPrefix(s.Name, prefix) {
+				out = append(out, s.actor())
 			}
 		}
 		if page.Pagination.Next == "" {
@@ -126,7 +133,7 @@ func (v *Provider) Get(ctx context.Context, name string) (provider.Actor, error)
 	if err != nil {
 		return provider.Actor{}, err
 	}
-	return s.actor(v.prefix), nil
+	return s.actor(), nil
 }
 
 // size rounds up to what can be asked for. Vercel Sandbox has 1 CPU or an even number, and 2 GiB of memory for each.

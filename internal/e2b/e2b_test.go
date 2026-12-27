@@ -278,7 +278,7 @@ func TestE2BLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	out.Reset()
-	if err := c.Ls(ctx); err != nil || strings.Count(out.String(), "\n") != 4 || !strings.Contains(out.String(), "web-3  paused") {
+	if err := c.Ls(ctx); err != nil || strings.Count(out.String(), "\n") != 5 || !strings.Contains(out.String(), "u/web-1 ") || !strings.Contains(out.String(), "web-3  paused") {
 		t.Fatal(err, out)
 	}
 	if err := c.Pause(ctx, []string{"web-*"}); err != nil || f.state("web-2") != "paused" {

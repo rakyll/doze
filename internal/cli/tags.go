@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"strings"
 	"text/tabwriter"
 	"time"
 
@@ -27,31 +26,32 @@ func (c *Commands) Tag(ctx context.Context, name, tag string) error {
 	switch a.State {
 	case provider.StatePaused:
 	case provider.StateCrashed:
-		return fmt.Errorf("%s has crashed; wake it up from its last snapshot with doze exec, then run doze pause %s", name, name)
+		return fmt.Errorf("%s has crashed; wake it up from its last snapshot with doze exec, then run doze pause %s", c.full(name), c.full(name))
 	default:
-		return fmt.Errorf("%s is %s; run doze pause %s first", name, a.State, name)
+		return fmt.Errorf("%s is %s; run doze pause %s first", c.full(name), a.State, c.full(name))
 	}
 	if err := t.CreateTag(ctx, name, tag); err != nil {
 		return errors.New(reason(err))
 	}
-	fmt.Fprintf(c.Out, "%s  tagged; start from it with: doze create --from %s\n", tag, tag)
+	fmt.Fprintf(c.Out, "%s  tagged; start from it with: doze create --from %s\n", c.full(tag), c.full(tag))
 	return nil
 }
 
+// ListTags lists the tags in every atespace.
 func (c *Commands) ListTags(ctx context.Context) error {
 	t, err := provider.As[provider.Tagger](c.Provider, "tags")
 	if err != nil {
 		return err
 	}
-	tags, err := t.Tags(ctx)
+	tags, err := t.AllTags(ctx)
 	if err != nil {
 		return err
 	}
 	if len(tags) == 0 {
-		fmt.Fprintf(c.ErrOut, "No tags in %s.\n", c.Atespace)
+		fmt.Fprintln(c.ErrOut, "No tags.")
 		return nil
 	}
-	slices.SortFunc(tags, func(a, b provider.Tag) int { return strings.Compare(a.Name, b.Name) })
+	slices.SortFunc(tags, func(a, b provider.Tag) int { return compareNames(a.Atespace, a.Name, b.Atespace, b.Name) })
 	w := tabwriter.NewWriter(c.Out, 0, 0, 2, ' ', 0)
 	fmt.Fprintln(w, "TAG\tSTATE\tFROM\tAGE")
 	for _, t := range tags {
@@ -59,7 +59,11 @@ func (c *Commands) ListTags(ctx context.Context) error {
 		if !t.Ready {
 			st = "incomplete"
 		}
-		fmt.Fprintf(w, "%s\t%s\t%s\t%s\n", t.Name, st, t.From, age(time.Since(t.Created)))
+		from := t.From
+		if from != "" {
+			from = provider.FullName(t.Atespace, from)
+		}
+		fmt.Fprintf(w, "%s\t%s\t%s\t%s\n", provider.FullName(t.Atespace, t.Name), st, from, age(time.Since(t.Created)))
 	}
 	return w.Flush()
 }

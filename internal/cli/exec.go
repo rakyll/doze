@@ -21,23 +21,23 @@ func (c *Commands) Started(ctx context.Context, name string) (provider.Actor, er
 		return provider.Actor{}, err
 	}
 	if a.State == provider.StateCrashed {
-		fmt.Fprintf(c.ErrOut, "%s has crashed (%s). It goes back to its last snapshot, losing later changes.\n", name, a.Crash)
+		fmt.Fprintf(c.ErrOut, "%s has crashed (%s). It goes back to its last snapshot, losing later changes.\n", c.full(name), a.Crash)
 	}
 	switch a.State {
 	case provider.StatePaused, provider.StateResuming, provider.StateCrashed:
-		fmt.Fprintf(c.ErrOut, "Resuming %s\n", name)
+		fmt.Fprintf(c.ErrOut, "Resuming %s\n", c.full(name))
 		ctx, cancel := context.WithTimeout(ctx, 3*time.Minute)
 		defer cancel()
 		// This joins a resume that is already under way.
 		if err := c.Provider.Resume(ctx, name); err != nil {
-			return provider.Actor{}, fmt.Errorf("resuming %s: %s", name, reason(err))
+			return provider.Actor{}, fmt.Errorf("resuming %s: %s", c.full(name), reason(err))
 		}
 		if a, err = c.One(ctx, name); err != nil {
 			return provider.Actor{}, err
 		}
 	}
 	if a.State == provider.StateCrashed {
-		return provider.Actor{}, fmt.Errorf("%s crashed right after it was resumed (%s)", name, a.Crash)
+		return provider.Actor{}, fmt.Errorf("%s crashed right after it was resumed (%s)", c.full(name), a.Crash)
 	}
 	return a, nil
 }
@@ -46,7 +46,7 @@ func (c *Commands) Started(ctx context.Context, name string) (provider.Actor, er
 func (c *Commands) running(ctx context.Context, name string) (provider.Actor, error) {
 	a, err := c.Started(ctx, name)
 	if err == nil && a.State != provider.StateRunning {
-		err = fmt.Errorf("%s is %s, so nothing can run in it now", name, a.State)
+		err = fmt.Errorf("%s is %s, so nothing can run in it now", c.full(name), a.State)
 	}
 	return a, err
 }
