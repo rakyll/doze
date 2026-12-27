@@ -33,7 +33,7 @@ func TestTagNeedsAPausedActor(t *testing.T) {
 	if err := c.Tag(t.Context(), "up", "v1"); err == nil || !strings.Contains(err.Error(), "doze pause up") {
 		t.Error(err)
 	}
-	if err := c.Tag(t.Context(), "down", "v1"); err == nil || !strings.Contains(err.Error(), "doze revert down") {
+	if err := c.Tag(t.Context(), "down", "v1"); err == nil || !strings.Contains(err.Error(), "doze exec") {
 		t.Error(err)
 	}
 	if err := c.Tag(t.Context(), "dev", "v1"); err != nil || len(f.tags) != 1 {
@@ -78,19 +78,5 @@ func TestSubstrateTagsAreLeftAlone(t *testing.T) {
 	}
 	if c.DeleteTags(t.Context(), []string{"golden"}) == nil || len(f.tags) != 1 {
 		t.Error("deleted a template's own tag")
-	}
-}
-
-func TestRevert(t *testing.T) {
-	c, f, out := setup(map[string]ateapipb.ActorState{"web-1": running, "web-2": crashed, "db": suspended})
-	no := func(string) (bool, error) { return false, nil }
-	if c.Revert(t.Context(), []string{"web-*"}, false, no) == nil || f.actors["web-1"] != running {
-		t.Fatal("reverted after no")
-	}
-	if err := c.Revert(t.Context(), []string{"web-*", "db"}, true, nil); err != nil {
-		t.Fatal(err)
-	}
-	if f.actors["web-1"] != suspended || f.actors["web-2"] != suspended || !strings.Contains(out.String(), "db  already at its last snapshot") {
-		t.Fatal(f.actors, out)
 	}
 }

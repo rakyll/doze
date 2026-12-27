@@ -8,10 +8,13 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/rakyll/doze/internal/cli"
 	"github.com/rakyll/doze/internal/provider"
 	ateapipb "go.ate.dev/substrate/api/ateapi/v1"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 const (
@@ -21,13 +24,15 @@ const (
 )
 
 type fake struct {
-	mu     sync.Mutex
-	actors map[string]ateapipb.ActorState
-	exited bool // programs have exited, unnoticed
-	tags   []*ateapipb.Tag
-	from   map[string]string // the tag each actor was created from
-	own    map[string]bool   // actors with a snapshot of their own
-	stuck  string            // an actor that can't be resumed
+	mu      sync.Mutex
+	actors  map[string]ateapipb.ActorState
+	exited  bool // programs have exited, unnoticed
+	tags    []*ateapipb.Tag
+	from    map[string]string // the tag each actor was created from
+	own     map[string]bool   // actors with a snapshot of their own
+	stuck   string            // an actor that can't be resumed
+	reverts int
+	rescued bool
 }
 
 func (f *fake) set(name string, s ateapipb.ActorState) error {
@@ -108,7 +113,15 @@ func (f *fake) Suspend(_ context.Context, name string) error {
 	return f.set(name, suspended)
 }
 
-func (f *fake) Revert(_ context.Context, name string) error { return f.set(name, suspended) }
+func (f *fake) Revert(_ context.Context, a *ateapipb.Actor) error {
+	name := a.GetMetadata().GetName()
+	f.reverts++
+	if f.rescued { // by another doze, since a was read
+		f.set(name, running)
+		return status.Error(codes.Aborted, "version mismatch")
+	}
+	return f.set(name, suspended)
+}
 
 func (f *fake) Delete(_ context.Context, name string) error {
 	f.mu.Lock()
@@ -153,7 +166,7 @@ func TestCreateResume(t *testing.T) {
 func TestExecResumes(t *testing.T) {
 	c, f, out := setup(map[string]ateapipb.ActorState{"a": suspended, "b": running, "c": crashed, "d": suspended, "e": ateapipb.ActorState_ACTOR_STATE_RESUMING})
 	f.stuck = "d"
-	for name, want := range map[string]string{"a": "", "b": "", "c": "doze revert c", "d": "no free worker", "e": ""} {
+	for name, want := range map[string]string{"a": "", "b": "", "c": "", "d": "no free worker", "e": ""} {
 		out.Reset()
 		was := f.actors[name]
 		a, err := c.Started(t.Context(), name)
@@ -221,5 +234,26 @@ func TestTemplatesAreSharedOnlyWhenEqual(t *testing.T) {
 	id := func(s provider.Spec) string { return template("t", "img", s).GetMetadata().GetName() }
 	if id(base) != id(same) || id(base) == id(other) {
 		t.Fatal(id(base), id(same), id(other))
+	}
+}
+
+func TestResumeRevertsOnlyCrashedActors(t *testing.T) {
+	for _, tc := range []struct {
+		was     ateapipb.ActorState
+		rescued bool
+		reverts int
+	}{{crashed, false, 1}, {crashed, true, 1}, {suspended, false, 0}, {running, false, 0}} {
+		c, f, out := setup(map[string]ateapipb.ActorState{"a": tc.was})
+		f.rescued = tc.rescued
+		a, err := c.Started(t.Context(), "a")
+		if err != nil || a.State != provider.StateRunning || f.reverts != tc.reverts || strings.Contains(out.String(), "losing later changes") != (tc.was == crashed) {
+			t.Errorf("%+v: %v, %d reverts, said %q", tc, err, f.reverts, out)
+		}
+	}
+	// Someone else is reverting it, so this waits.
+	c, f, _ := setup(map[string]ateapipb.ActorState{"a": ateapipb.ActorState_ACTOR_STATE_REVERTING})
+	time.AfterFunc(50*time.Millisecond, func() { f.set("a", suspended) })
+	if a, err := c.Started(t.Context(), "a"); err != nil || a.State != provider.StateRunning || f.reverts != 0 {
+		t.Error(a, err, f.reverts)
 	}
 }

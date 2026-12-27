@@ -31,7 +31,6 @@ Tensorlake and Vercel Sandbox.
   doze cp      <path> <name>:<path>   copy a file or directory to an actor
   doze cp      <name>:<path> <path>   or from it
   doze pause   <name>...
-  doze revert  <name>... [--yes]
   doze delete  <name>... [--yes]
   doze tag     <name> <tag>     save a paused actor as a tag
   doze tag                      list tags
@@ -47,9 +46,9 @@ actor's program starts over with every resume.
 With no command, exec opens a shell.
 cp follows the rules of cp -r: it copies into the destination if that is a
 directory, and otherwise to that name. dir/. copies what is in dir.
-pause, revert and delete accept patterns, such as 'web-*' (quote them).
-revert rolls actors back to their last snapshot, losing later changes, and
-leaves them paused.
+pause and delete accept patterns, such as 'web-*' (quote them).
+On Agent Substrate, resuming a crashed actor takes it back to its last snapshot,
+losing later changes.
 
 Every command also takes:
   -a, --atespace <name>   where the actors live (default "default")
@@ -66,7 +65,7 @@ Actors run on Agent Substrate, unless DOZE_PROVIDER says otherwise:
                             VERCEL_PROJECT_ID; images must be in its registry
 E2B and Tensorlake always save memory, even with --keep rootfs. Modal and Vercel
 Sandbox can't, so they only have rootfs. None has --keep workspace. All four round
---cpu and --memory up to a size they have, and have no tags or revert. They also
+--cpu and --memory up to a size they have, and have no tags. They also
 pause actors by themselves after a while: E2B after an hour, Modal after a day,
 Vercel Sandbox after 45 minutes, and Tensorlake when idle for as long as your
 plan says.
@@ -113,7 +112,7 @@ func run(ctx context.Context, args []string) error {
 	case "exec":
 		fs.StringArrayVarP(&env, "env", "e", nil, "set a variable for the command, as NAME=value")
 	case "pause":
-	case "revert", "delete":
+	case "delete":
 		fs.BoolVarP(&yes, "yes", "y", false, "don't ask before changing what a pattern matched")
 	case "tag":
 	default:
@@ -196,8 +195,6 @@ func run(ctx context.Context, args []string) error {
 		return c.Cp(ctx, cp)
 	case "pause":
 		return c.Pause(ctx, rest)
-	case "revert":
-		return c.Revert(ctx, rest, yes, cli.Confirm(where))
 	case "tag":
 		switch {
 		case deleteTag:

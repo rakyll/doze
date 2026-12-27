@@ -40,7 +40,6 @@ doze exec web-1 --env DEBUG=1 -- env   # with environment variables
 doze cp ./site web-1:/workspace        # copy a file or directory to an actor
 doze cp web-1:/etc/nginx .             # or from it
 doze pause 'web-*'                     # pause everything that matches
-doze revert web-1                      # roll back to the last snapshot, for example after a crash; exec starts it again
 doze tag web-1 v1                      # save a paused actor as a tag
 doze create --from v1 --name web-2     # create an actor from it
 doze tag                               # list tags
@@ -64,7 +63,7 @@ Choose a provider with `DOZE_PROVIDER`, and give `doze` its credentials in the e
 | [Modal](#modal) | `modal` | `MODAL_TOKEN_ID`, `MODAL_TOKEN_SECRET` | `rootfs` | after a day |
 | [Vercel Sandbox](#vercel-sandbox) | `vercel` | `VERCEL_TOKEN`, `VERCEL_TEAM_ID`, `VERCEL_PROJECT_ID` | `rootfs` | after 45 minutes |
 
-`create`, `ls`, `exec`, `cp`, `pause` and `delete` work with all of them. Tags and `revert` need Agent Substrate.
+`create`, `ls`, `exec`, `cp`, `pause` and `delete` work with all of them. Tags need Agent Substrate.
 
 `doze create --keep` chooses what a pause saves:
 
@@ -86,6 +85,7 @@ doze exec dev -- go version
 ```
 
 - `exec` and `cp` only work on gVisor workers for now.
+- If an actor has crashed, `exec` and `cp` first take it back to its last snapshot, so changes since then are lost.
 - `doze` connects through a port-forward. To connect directly, set the control API's address:
 
   ```bash

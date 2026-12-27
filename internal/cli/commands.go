@@ -173,7 +173,7 @@ func (c *Commands) Pause(ctx context.Context, args []string) error {
 		case provider.StatePaused:
 			return "already paused", nil
 		case provider.StateCrashed:
-			return "", errors.New("has crashed, so there is nothing to pause")
+			return "", errors.New("has crashed, so there is nothing to pause; doze exec wakes it up from its last snapshot")
 		}
 		err := c.Provider.Pause(ctx, name)
 		if err != nil {

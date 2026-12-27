@@ -30,7 +30,8 @@ type Provider interface {
 	// ever run. create then makes one of them, paused. idle reports that the
 	// image has nothing to run, so its actors just sleep.
 	Prepare(ctx context.Context, spec Spec) (create func(ctx context.Context, name string) error, idle bool, err error)
-	// Resume returns once the actor runs. It joins a resume already under way.
+	// Resume returns once the actor runs. It joins a resume already under way,
+	// and brings a crashed actor back from its last snapshot.
 	Resume(ctx context.Context, name string) error
 	// Pause returns once the actor's state is safe.
 	Pause(ctx context.Context, name string) error
@@ -38,12 +39,6 @@ type Provider interface {
 	Delete(ctx context.Context, name string) error
 	// Exec starts a command in a running actor. Canceling ctx disconnects.
 	Exec(ctx context.Context, a Actor, env, command []string, stdin io.Reader, out, errOut io.Writer) (*Process, error)
-}
-
-type Reverter interface {
-	// Revert leaves an actor paused at its last snapshot. changed is false
-	// when it already was.
-	Revert(ctx context.Context, a Actor) (changed bool, err error)
 }
 
 type Tagger interface {

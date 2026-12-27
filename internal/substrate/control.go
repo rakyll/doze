@@ -110,8 +110,9 @@ func (s *controlAPI) Suspend(ctx context.Context, name string) error {
 	return err
 }
 
-func (s *controlAPI) Revert(ctx context.Context, name string) error {
-	_, err := s.control.RevertActor(ctx, &ateapipb.RevertActorRequest{Actor: s.ref(name)})
+func (s *controlAPI) Revert(ctx context.Context, a *ateapipb.Actor) error {
+	_, err := s.control.RevertActor(ctx, &ateapipb.RevertActorRequest{Actor: s.ref(a.GetMetadata().GetName()),
+		Options: &ateapipb.RevertActorRequest_Options{Version: a.GetMetadata().GetVersion(), Uid: a.GetMetadata().GetUid()}})
 	return err
 }
 

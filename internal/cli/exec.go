@@ -13,15 +13,18 @@ import (
 	"golang.org/x/term"
 )
 
-// Started returns an actor, resumed if it was paused. It doesn't revert a
-// crashed one, since that loses changes.
+// Started returns an actor, resumed if it was paused. A crashed
+// one goes back to its last snapshot.
 func (c *Commands) Started(ctx context.Context, name string) (provider.Actor, error) {
 	a, err := c.One(ctx, name)
 	if err != nil {
 		return provider.Actor{}, err
 	}
+	if a.State == provider.StateCrashed {
+		fmt.Fprintf(c.ErrOut, "%s has crashed (%s). It goes back to its last snapshot, losing later changes.\n", name, a.Crash)
+	}
 	switch a.State {
-	case provider.StatePaused, provider.StateResuming:
+	case provider.StatePaused, provider.StateResuming, provider.StateCrashed:
 		fmt.Fprintf(c.ErrOut, "Resuming %s\n", name)
 		ctx, cancel := context.WithTimeout(ctx, 3*time.Minute)
 		defer cancel()
@@ -34,7 +37,7 @@ func (c *Commands) Started(ctx context.Context, name string) (provider.Actor, er
 		}
 	}
 	if a.State == provider.StateCrashed {
-		return provider.Actor{}, fmt.Errorf("%s has crashed (%s); doze revert %s rolls it back to its last snapshot, losing later changes", name, a.Crash, name)
+		return provider.Actor{}, fmt.Errorf("%s crashed right after it was resumed (%s)", name, a.Crash)
 	}
 	return a, nil
 }

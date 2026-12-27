@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/rakyll/doze/internal/provider"
 	ateapipb "go.ate.dev/substrate/api/ateapi/v1"
@@ -32,7 +33,9 @@ type api interface {
 	Create(ctx context.Context, name, template, tag string) error
 	Resume(ctx context.Context, name string) error
 	Suspend(ctx context.Context, name string) error
-	Revert(ctx context.Context, name string) error
+	// Revert takes a back to its last durable snapshot, suspended. It fails with
+	// Aborted if the actor has changed since a was read.
+	Revert(ctx context.Context, a *ateapipb.Actor) error
 	Delete(ctx context.Context, name string) error
 	Tags(ctx context.Context) ([]*ateapipb.Tag, error)
 	CreateTag(ctx context.Context, actor, tag string) error
@@ -49,7 +52,6 @@ type Provider struct {
 
 var _ interface {
 	provider.Provider
-	provider.Reverter
 	provider.Tagger
 } = (*Provider)(nil)
 
@@ -75,6 +77,8 @@ func fromSubstrate(a *ateapipb.Actor) provider.Actor {
 		state = string(provider.StatePaused)
 	case ateapipb.ActorState_ACTOR_STATE_SUSPENDING:
 		state = "pausing"
+	case ateapipb.ActorState_ACTOR_STATE_REVERTING: // which Resume does first
+		state = string(provider.StateResuming)
 	}
 	return provider.Actor{
 		Name:    a.GetMetadata().GetName(),
@@ -174,7 +178,26 @@ func (p *Provider) checkFits(ctx context.Context, cpu, mem int64) error {
 }
 
 func (p *Provider) Resume(ctx context.Context, name string) error {
-	return p.api.Resume(ctx, name)
+	for {
+		a, err := p.api.Get(ctx, name)
+		if err != nil {
+			return err
+		}
+		switch a.GetStatus().GetState() {
+		case ateapipb.ActorState_ACTOR_STATE_CRASHED:
+			// Running actors can be reverted too, so this must not touch one that
+			// another doze has brought back meanwhile.
+			if err := p.api.Revert(ctx, a); err != nil && status.Code(err) != codes.Aborted {
+				return err
+			}
+		case ateapipb.ActorState_ACTOR_STATE_REVERTING:
+			if provider.Sleep(ctx, 200*time.Millisecond); ctx.Err() != nil {
+				return ctx.Err()
+			}
+		default:
+			return p.api.Resume(ctx, name)
+		}
+	}
 }
 
 func (p *Provider) Pause(ctx context.Context, name string) error {
@@ -183,16 +206,6 @@ func (p *Provider) Pause(ctx context.Context, name string) error {
 
 func (p *Provider) Delete(ctx context.Context, name string) error {
 	return p.api.Delete(ctx, name)
-}
-
-func (p *Provider) Revert(ctx context.Context, a provider.Actor) (changed bool, err error) {
-	// A paused actor only has something to lose while its snapshot is
-	// still on its node, not yet uploaded. doze never pauses that way.
-	if a.State == provider.StatePaused &&
-		!slices.ContainsFunc(a.Native.(*ateapipb.Actor).GetStatus().GetSnapshots(), func(s *ateapipb.Snapshot) bool { return !saved(s) }) {
-		return false, nil
-	}
-	return true, p.api.Revert(ctx, a.Name)
 }
 
 func saved(s *ateapipb.Snapshot) bool {

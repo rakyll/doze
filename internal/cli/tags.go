@@ -27,7 +27,7 @@ func (c *Commands) Tag(ctx context.Context, name, tag string) error {
 	switch a.State {
 	case provider.StatePaused:
 	case provider.StateCrashed:
-		return fmt.Errorf("%s has crashed; doze revert %s rolls it back to its last snapshot, which can be tagged", name, name)
+		return fmt.Errorf("%s has crashed; wake it up from its last snapshot with doze exec, then run doze pause %s", name, name)
 	default:
 		return fmt.Errorf("%s is %s; run doze pause %s first", name, a.State, name)
 	}
@@ -81,33 +81,5 @@ func (c *Commands) DeleteTags(ctx context.Context, names []string) error {
 	slices.Sort(names)
 	return c.each(ctx, slices.Compact(names), func(ctx context.Context, name string) (string, error) {
 		return "deleted", t.DeleteTag(ctx, name)
-	})
-}
-
-// Revert leaves actors paused at their last snapshot.
-func (c *Commands) Revert(ctx context.Context, args []string, yes bool, confirm func(string) (bool, error)) error {
-	r, err := provider.As[provider.Reverter](c.Provider, "revert")
-	if err != nil {
-		return err
-	}
-	names, actors, pattern, err := c.find(ctx, args)
-	if err != nil {
-		return err
-	}
-	if pattern && !yes {
-		ok, err := confirm(fmt.Sprintf("Revert %d in %s, losing changes since their last snapshots (%s)", len(names), c.Atespace, strings.Join(names, ", ")))
-		if err != nil {
-			return err
-		}
-		if !ok {
-			return errors.New("nothing reverted")
-		}
-	}
-	return c.each(ctx, names, func(ctx context.Context, name string) (string, error) {
-		changed, err := r.Revert(ctx, actors[name])
-		if err == nil && !changed {
-			return "already at its last snapshot", nil
-		}
-		return "reverted and paused", err
 	})
 }
