@@ -8,7 +8,7 @@ A small CLI to manage resumable sandboxes across different providers: [Agent Sub
 
 </div>
 
-Give `doze` a container image and it creates a sandbox from it, called an actor. Run a command in the actor to start it, pause it when you don't need it, and pick up later with its files intact. With `--keep memory`, its running processes carry on too, where the [provider](#providers) can save them.
+Give `doze` a container image and it creates a sandbox from it, called an actor. Run a command in the actor to start it, pause it when you don't need it, and pick up later with its files intact.
 
 ## Quick start
 
