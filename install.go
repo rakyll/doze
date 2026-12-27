@@ -46,6 +46,9 @@ type workload struct{ namespace, kind, name string }
 func (w workload) String() string { return w.name }
 
 var (
+	// namespaces are made before anything else, since not all manifests bring
+	// their own.
+	namespaces     = []string{certNamespace, systemNamespace, workerNamespace}
 	certController = workload{certNamespace, "Deployment", "podcertificate-controller"}
 	postgres       = workload{systemNamespace, "StatefulSet", "postgres"}
 	workers        = workload{workerNamespace, "Deployment", "doze"}
@@ -97,7 +100,7 @@ func (in *installer) step(format string, args ...any) {
 // one didn't.
 func (in *installer) install(ctx context.Context) error {
 	in.step("Installing Agent Substrate %s. The first time, this downloads about 2 GB.", substrateVersion())
-	for _, ns := range []string{certNamespace, systemNamespace} {
+	for _, ns := range namespaces {
 		if err := in.applyObject(ctx, object("v1", "Namespace", "", ns)); err != nil {
 			return err
 		}

@@ -57,6 +57,10 @@ func TestManifests(t *testing.T) {
 		t.Fatal(err)
 	}
 	found := map[workload]bool{}
+	made := map[string]bool{"": true, "default": true, "kube-system": true}
+	for _, ns := range namespaces {
+		made[ns] = true
+	}
 	for _, e := range entries {
 		if !strings.HasSuffix(e.Name(), ".yaml") {
 			continue
@@ -66,6 +70,12 @@ func TestManifests(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, u := range all {
+			if u.GetKind() == "Namespace" {
+				made[u.GetName()] = true
+			}
+			if !made[u.GetNamespace()] {
+				t.Errorf("%s: nothing makes namespace %s before %s %s", e.Name(), u.GetNamespace(), u.GetKind(), u.GetName())
+			}
 			found[workload{u.GetNamespace(), u.GetKind(), u.GetName()}] = true
 			if u.GetName() == "ate-api-server" && u.GetKind() == "Deployment" {
 				c, _ := container(u, "ate-api-server")
