@@ -11,6 +11,7 @@ import (
 
 	"github.com/google/go-containerregistry/pkg/authn"
 	"github.com/google/go-containerregistry/pkg/name"
+	v1 "github.com/google/go-containerregistry/pkg/v1"
 	"github.com/google/go-containerregistry/pkg/v1/remote"
 	ateapipb "go.ate.dev/substrate/api/ateapi/v1"
 	"google.golang.org/grpc/codes"
@@ -222,19 +223,27 @@ func pin(ctx context.Context, image string) (string, error) {
 
 // program returns what the image runs by default, or nil if that can't be read.
 func program(ctx context.Context, image string) []string {
-	ref, err := name.ParseReference(image)
+	c, err := imageConfig(ctx, image)
 	if err != nil {
 		return nil
+	}
+	return append(c.Entrypoint, c.Cmd...)
+}
+
+func imageConfig(ctx context.Context, image string) (c v1.Config, err error) {
+	ref, err := name.ParseReference(image)
+	if err != nil {
+		return c, err
 	}
 	img, err := remote.Image(ref, remote.WithContext(ctx), remote.WithAuthFromKeychain(authn.DefaultKeychain))
 	if err != nil {
-		return nil
+		return c, err
 	}
 	cfg, err := img.ConfigFile()
 	if err != nil {
-		return nil
+		return c, err
 	}
-	return append(cfg.Config.Entrypoint, cfg.Config.Cmd...)
+	return cfg.Config, nil
 }
 
 // onlyShell reports whether argv is an interactive shell or interpreter, which

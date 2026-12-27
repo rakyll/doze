@@ -50,6 +50,11 @@ actors that have no saved state yet, or keep only volumes, can take it: their
 program starts over. The values are stored in the actor's template, where
 others with access to the cluster may see them.
 
+Actors run on Agent Substrate, unless DOZE_PROVIDER says otherwise:
+  DOZE_PROVIDER=e2b   run them on E2B, with the key in E2B_API_KEY. It has no
+                      logs, tags, revert, resume --env or --keep other than
+                      memory, and suspends actors by itself after an hour.
+
 Set SUBSTRATE_ENDPOINT to the control API's host:port to connect to it directly
 instead of through a port-forward.
 `
@@ -177,19 +182,12 @@ func run(ctx context.Context, args []string) error {
 	// Canceling this on the way out also ends the port-forward.
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	k, err := newKube(kubeContext)
+	p, where, done, err := newProvider(ctx, atespace, kubeContext)
 	if err != nil {
 		return err
 	}
-	conn, err := connect(ctx, k, os.Getenv("SUBSTRATE_ENDPOINT"))
-	if err != nil {
-		return err
-	}
-	defer conn.Close()
-	c := &commands{
-		provider: newSubstrateProvider(ateapipb.NewControlClient(conn), atespace, k),
-		atespace: atespace, out: os.Stdout, errOut: os.Stderr,
-	}
+	defer done()
+	c := &commands{provider: p, atespace: atespace, out: os.Stdout, errOut: os.Stderr}
 	switch cmd {
 	case "create":
 		return c.create(ctx, spec)
@@ -204,7 +202,7 @@ func run(ctx context.Context, args []string) error {
 	case "resume":
 		return c.resume(ctx, rest, env)
 	case "revert":
-		return c.revert(ctx, rest, yes, confirm(k.name))
+		return c.revert(ctx, rest, yes, confirm(where))
 	case "tag":
 		switch {
 		case deleteTag:
@@ -214,8 +212,33 @@ func run(ctx context.Context, args []string) error {
 		}
 		return c.tag(ctx, rest[0], rest[1])
 	default:
-		return c.delete(ctx, rest, yes, confirm(k.name))
+		return c.delete(ctx, rest, yes, confirm(where))
 	}
+}
+
+// newProvider sets up the provider that DOZE_PROVIDER names. where says which
+// account or cluster that is, for questions.
+func newProvider(ctx context.Context, atespace, kubeContext string) (p provider, where string, done func(), err error) {
+	switch name := os.Getenv("DOZE_PROVIDER"); name {
+	case "", "substrate":
+	case "e2b":
+		if kubeContext != "" {
+			return nil, "", nil, errors.New("--context is for Agent Substrate, and DOZE_PROVIDER is e2b")
+		}
+		e, err := newE2B(atespace, os.Stderr)
+		return e, "E2B", func() {}, err
+	default:
+		return nil, "", nil, fmt.Errorf("DOZE_PROVIDER %q must be substrate or e2b", name)
+	}
+	k, err := newKube(kubeContext)
+	if err != nil {
+		return nil, "", nil, err
+	}
+	conn, err := connect(ctx, k, os.Getenv("SUBSTRATE_ENDPOINT"))
+	if err != nil {
+		return nil, "", nil, err
+	}
+	return newSubstrateProvider(ateapipb.NewControlClient(conn), atespace, k), k.name, func() { conn.Close() }, nil
 }
 
 // confirm asks on the terminal, and refuses when there is nobody to ask.

@@ -58,6 +58,17 @@ By default, a suspend saves memory and files. Use `doze create --keep files` to 
 export SUBSTRATE_ENDPOINT=substrate.example.com:443
 ```
 
+## Other providers
+
+Actors run on Agent Substrate by default. To run them on [E2B](https://e2b.dev) instead, set:
+
+```bash
+export DOZE_PROVIDER=e2b
+export E2B_API_KEY=...
+```
+
+`create`, `ls`, `exec`, `suspend`, `resume` and `delete` work the same there. The first `create` from an image takes longer, because E2B builds a template from it. E2B suspends actors by itself after an hour; `exec` and `resume` wake them up. Logs, tags, `revert`, `resume --env`, `--keep files`, `--keep volumes` and private images aren't supported. For an E2B deployment of your own, also set `E2B_DOMAIN`.
+
 ## Local cluster
 
 For testing, `doze` can run Agent Substrate on your computer. All it needs is Docker or Podman, with at least 4 GB of memory (8 GB is better).
