@@ -48,7 +48,7 @@ func kubectlOutput(ctx context.Context, kubeContext string, args ...string) ([]b
 	return out, err
 }
 
-// endpoint turns the value of SUBSTRATE_API into a host:port. The port defaults
+// endpoint turns the value of SUBSTRATE_ENDPOINT into a host:port. The port defaults
 // to 443, and an https:// in front is allowed.
 func endpoint(s string) (string, error) {
 	raw := s
@@ -57,7 +57,7 @@ func endpoint(s string) (string, error) {
 	}
 	u, err := url.Parse(raw)
 	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || strings.Trim(u.Path, "/") != "" || u.RawQuery != "" || u.Fragment != "" {
-		return "", fmt.Errorf("SUBSTRATE_API %q must be a host and port, such as substrate.example.com:443", s)
+		return "", fmt.Errorf("SUBSTRATE_ENDPOINT %q must be a host and port, such as substrate.example.com:443", s)
 	}
 	port := u.Port()
 	if port == "" {
