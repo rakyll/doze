@@ -201,7 +201,7 @@ func TestVercel(t *testing.T) {
 	providertest.CheckRefusals(t, c, s, func(s *provider.Spec) { s.Keep = "memory" },
 		func(s *provider.Spec) { s.Image = "ghcr.io/x/y" })
 	s.Command = []string{"echo", "it's $HOME"}
-	if err := c.Create(t.Context(), s); err != nil || !strings.Contains(out.String(), "saves files but not running processes") || !strings.Contains(out.String(), "gets 4 CPU and 8Gi") {
+	if err := c.Create(t.Context(), s); err != nil || !strings.Contains(out.String(), "gets 4 CPU and 8Gi") {
 		t.Fatal(err, out)
 	}
 	sb := f.Sandboxes["doze-t--a"]

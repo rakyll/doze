@@ -14,7 +14,7 @@ import (
 
 type Spec struct {
 	Image, Name, CPU, Memory string
-	Keep                     string // memory, rootfs or workspace, or "" for the most the provider can save
+	Keep                     string // memory, rootfs or workspace
 	Command                  []string
 	From                     string // a tag, instead of an image
 	Resume                   bool   // start right after creating
@@ -53,7 +53,7 @@ func (s Spec) Validate() error {
 		return fmt.Errorf("--cpu %q is not a CPU amount; try 500m or 2", s.CPU)
 	case mem <= 0:
 		return fmt.Errorf("--memory %q is not a memory amount; try 512Mi or 4Gi", s.Memory)
-	case !slices.Contains([]string{"", "memory", "rootfs", "workspace"}, s.Keep):
+	case !slices.Contains([]string{"memory", "rootfs", "workspace"}, s.Keep):
 		return fmt.Errorf("--keep %q must be memory, rootfs or workspace", s.Keep)
 	case s.Name != "":
 		return ValidName("actor", s.Name)
@@ -81,16 +81,14 @@ func (s Spec) ActorName(taken map[string]bool) string {
 }
 
 // Fit adapts spec to a provider that always saves the same, keep, and only has
-// some sizes. round returns the nearest size that is no smaller. What people
-// didn't ask for is reported to log. It fails if they asked for something else.
+// some sizes. round returns the nearest size that is no smaller, and log gets a
+// message if that is another. It fails if keep is less than what spec asks for.
 func (s Spec) Fit(log io.Writer, provider, keep string, round func(cpuMilli, memBytes int64) (int64, int64)) (cpuMilli, memBytes int64, err error) {
 	switch {
 	case s.From != "":
 		return 0, 0, fmt.Errorf("%s doesn't support create --from", provider)
-	case s.Keep != "" && s.Keep != keep:
+	case s.Keep != keep && !(s.Keep == "rootfs" && keep == "memory"): // which has all files too
 		return 0, 0, fmt.Errorf("%s doesn't support --keep %s, only %s", provider, s.Keep, keep)
-	case s.Keep == "" && keep == "rootfs":
-		fmt.Fprintf(log, "%s saves files but not running processes, so the actor's program starts over with every resume.\n", provider)
 	}
 	cpu, mem := s.Limits()
 	cpuMilli, memBytes = round(cpu, mem)

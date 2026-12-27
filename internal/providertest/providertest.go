@@ -51,7 +51,7 @@ func PushImage(t *testing.T, c v1.Config) string {
 }
 
 func Spec(image, name string) provider.Spec {
-	return provider.Spec{Image: image, Name: name, CPU: "1", Memory: "1Gi"}
+	return provider.Spec{Image: image, Name: name, CPU: "1", Memory: "1Gi", Keep: "rootfs"}
 }
 
 // Sandbox is a sandbox at any of the fake providers below. They follow the

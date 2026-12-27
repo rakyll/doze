@@ -227,7 +227,7 @@ func TestTensorlake(t *testing.T) {
 	if err := c.Delete(t.Context(), []string{"a"}, false, nil); err != nil {
 		t.Fatal(err)
 	}
-	providertest.CheckRefusals(t, c, s, func(s *provider.Spec) { s.Keep = "rootfs" })
+	providertest.CheckRefusals(t, c, s)
 	s.Name, s.Command = strings.Repeat("x", 60), nil
 	if err := c.Create(t.Context(), s); err == nil || !strings.Contains(out.String(), "at most 63") || len(f.Imports) != 1 {
 		t.Fatal(err, out, f.Imports)

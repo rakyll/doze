@@ -1,7 +1,6 @@
 package substrate
 
 import (
-	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -177,7 +176,7 @@ func template(atespace, image string, spec provider.Spec) *ateapipb.ActorTemplat
 			SecurityContext: &ateapipb.SecurityContext{Capabilities: &ateapipb.Capabilities{Add: []string{"SETUID", "SETGID", "CHOWN"}}},
 		}},
 		Volumes:        []*ateapipb.Volume{{Name: "workspace", DurableDir: &ateapipb.DurableDirVolumeSource{}}},
-		SnapshotConfig: &ateapipb.SnapshotConfig{PreferredFidelity: keeps[cmp.Or(spec.Keep, "memory")]},
+		SnapshotConfig: &ateapipb.SnapshotConfig{PreferredFidelity: keeps[spec.Keep]},
 		Resources:      &ateapipb.ResourceRequirements{Limits: &ateapipb.Resources{CpuMillicores: cpu, MemoryBytes: mem}},
 	}
 	return nameByContent(t)

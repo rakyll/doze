@@ -51,10 +51,11 @@ func TestFit(t *testing.T) {
 		size         func(cpu, mem int64) (int64, int64)
 		says         string
 	}{
-		{"", "memory", same, ""},
+		{"rootfs", "memory", same, ""},
+		{"memory", "memory", same, ""},
 		{"rootfs", "rootfs", same, ""},
-		{"", "rootfs", same, "P saves files but not running processes, so the actor's program starts over with every resume.\n"},
-		{"", "memory", double, "P has no size with 500m CPU and 1Gi of memory, so the actor gets 1 CPU and 1Gi.\n"},
+		{"workspace", "rootfs", same, "P doesn't support --keep workspace, only rootfs"},
+		{"rootfs", "memory", double, "P has no size with 500m CPU and 1Gi of memory, so the actor gets 1 CPU and 1Gi.\n"},
 		{"memory", "rootfs", same, "P doesn't support --keep memory, only rootfs"},
 	} {
 		var log strings.Builder

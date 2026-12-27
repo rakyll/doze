@@ -24,7 +24,7 @@ const usage = `Manage resumable sandboxes, called actors, on Agent Substrate, E2
 Tensorlake and Vercel Sandbox.
 
   doze create <image> [--cpu 1] [--memory 1Gi] [--name web]
-                     [--keep memory|rootfs|workspace] [--resume] [-- command...]
+                     [--keep rootfs|memory|workspace] [--resume] [-- command...]
   doze create --from <tag> [--name web] [--resume]
   doze ls
   doze exec    <name> [--env NAME=value] [-- command...]
@@ -41,9 +41,9 @@ create leaves actors paused, unless it has --resume. exec and cp resume a
 paused actor first, and leave it running.
 An actor runs its image's own program, or the command after --. Images that only
 start a shell, such as alpine or golang, sit idle.
---keep is what a pause saves: memory (all files and running processes), rootfs
-(all files) or workspace (only /workspace). The default is the most the provider
-can save, and only Agent Substrate has a choice.
+--keep is what a pause saves: rootfs (all files, the default), memory (all files
+and running processes) or workspace (only /workspace). Without memory, the
+actor's program starts over with every resume.
 With no command, exec opens a shell.
 cp follows the rules of cp -r: it copies into the destination if that is a
 directory, and otherwise to that name. dir/. copies what is in dir.
@@ -64,8 +64,8 @@ Actors run on Agent Substrate, unless DOZE_PROVIDER says otherwise:
   DOZE_PROVIDER=modal       Modal, with MODAL_TOKEN_ID and MODAL_TOKEN_SECRET
   DOZE_PROVIDER=vercel      Vercel Sandbox, with VERCEL_TOKEN, VERCEL_TEAM_ID and
                             VERCEL_PROJECT_ID; images must be in its registry
-E2B and Tensorlake always save memory and all files. Modal and Vercel Sandbox save
-all files, but start the actor's program over with every resume. All four round
+E2B and Tensorlake always save memory, even with --keep rootfs. Modal and Vercel
+Sandbox can't, so they only have rootfs. None has --keep workspace. All four round
 --cpu and --memory up to a size they have, and have no tags or revert. They also
 pause actors by themselves after a while: E2B after an hour, Modal after a day,
 Vercel Sandbox after 45 minutes, and Tensorlake when idle for as long as your
@@ -105,7 +105,7 @@ func run(ctx context.Context, args []string) error {
 	case "create":
 		fs.StringVar(&spec.CPU, "cpu", "1", "CPU limit, such as 500m or 2")
 		fs.StringVar(&spec.Memory, "memory", "1Gi", "memory limit, such as 512Mi or 4Gi")
-		fs.StringVar(&spec.Keep, "keep", "", "what survives a pause: memory (all files and running processes), rootfs (all files), or workspace (only /workspace) (default: the most the provider can save)")
+		fs.StringVar(&spec.Keep, "keep", "rootfs", "what survives a pause: memory (all files and running processes), rootfs (all files), or workspace (only /workspace)")
 		fs.StringVar(&spec.Name, "name", "", "actor name (default: from the image)")
 		fs.StringVar(&spec.From, "from", "", "start from a tag instead of an image, with its settings")
 		fs.BoolVar(&spec.Resume, "resume", false, "resume the actor right after creating it")

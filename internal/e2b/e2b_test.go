@@ -304,7 +304,7 @@ func TestE2BBuilds(t *testing.T) {
 		t.Fatalf("%+v %s", b, out)
 	}
 	for _, change := range []func(*provider.Spec){
-		func(s *provider.Spec) { s.Keep = "rootfs" }, func(s *provider.Spec) { s.From = "v1" }} {
+		func(s *provider.Spec) { s.Keep = "workspace" }, func(s *provider.Spec) { s.From = "v1" }} {
 		s := providertest.Spec(image, "b")
 		change(&s)
 		if err := c.Create(t.Context(), s); err == nil || !strings.HasPrefix(err.Error(), "E2B ") {

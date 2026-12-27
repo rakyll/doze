@@ -235,7 +235,7 @@ func TestModal(t *testing.T) {
 	image := providertest.PushImage(t, v1.Config{Entrypoint: []string{"tini", "--"}, Cmd: []string{"serve"}})
 	s := providertest.Spec(image, "a")
 	providertest.CheckRefusals(t, c, s, func(s *provider.Spec) { s.Keep = "memory" })
-	if err := c.Create(t.Context(), s); err != nil || !strings.Contains(out.String(), "saves files but not running processes") {
+	if err := c.Create(t.Context(), s); err != nil {
 		t.Fatal(err, out)
 	}
 	if got := fmt.Sprint(f.Sandboxes["a"].Program); got != "[tini -- serve]" {
