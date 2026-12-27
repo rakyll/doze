@@ -47,7 +47,7 @@ func losesState(a *ateapipb.Actor) bool {
 
 // setEnv changes the variables a suspended actor's program starts with.
 func (c *commands) setEnv(ctx context.Context, name string, env []string) error {
-	a, err := c.api.Get(ctx, name) // again, since a revert changes it
+	a, err := c.api.Get(ctx, name) // again, for its latest version
 	if err != nil {
 		return err
 	}

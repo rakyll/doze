@@ -22,7 +22,7 @@ const usage = `Create, suspend, resume and delete actors on Agent Substrate.
   doze logs    <name> [-f] [--tail 20]
   doze exec    <name> [--env NAME=value] [-- command...]
   doze suspend <name>...
-  doze resume  <name>... [--revert] [--env NAME=value]
+  doze resume  <name>... [--env NAME=value]
   doze revert  <name>... [--yes]
   doze delete  <name>... [--yes]
   doze tag     <name> <tag>     save a suspended actor as a tag
@@ -94,7 +94,7 @@ func run(ctx context.Context, args []string) error {
 	fs.StringVarP(&atespace, "atespace", "a", atespace, "atespace the actors live in")
 	fs.StringVar(&kubeContext, "context", "", "Kubernetes context (default: the current one)")
 	var spec createSpec
-	var revert, yes, follow, deleteTag bool
+	var yes, follow, deleteTag bool
 	var tail int
 	var env []string
 	switch cmd {
@@ -115,7 +115,6 @@ func run(ctx context.Context, args []string) error {
 	case "suspend":
 	case "resume":
 		fs.StringArrayVarP(&env, "env", "e", nil, "set a variable for the actor from now on, as NAME=value")
-		fs.BoolVar(&revert, "revert", false, "roll crashed actors back to their last snapshot, losing later changes")
 	case "revert", "delete":
 		fs.BoolVarP(&yes, "yes", "y", false, "don't ask before changing what a pattern matched")
 	case "tag":
@@ -203,7 +202,7 @@ func run(ctx context.Context, args []string) error {
 	case "suspend":
 		return c.suspend(ctx, rest)
 	case "resume":
-		return c.resume(ctx, rest, revert, env)
+		return c.resume(ctx, rest, env)
 	case "revert":
 		return c.revert(ctx, rest, yes, confirm(k.name))
 	case "tag":

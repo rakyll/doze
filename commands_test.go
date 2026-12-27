@@ -168,7 +168,7 @@ func TestCreateResume(t *testing.T) {
 func TestExecResumes(t *testing.T) {
 	c, f, out := setup(map[string]ateapipb.ActorState{"a": suspended, "b": running, "c": crashed, "d": suspended, "e": ateapipb.ActorState_ACTOR_STATE_RESUMING})
 	f.stuck = "d"
-	for name, want := range map[string]string{"a": "", "b": "", "c": "--revert", "d": "no free worker", "e": ""} {
+	for name, want := range map[string]string{"a": "", "b": "", "c": "doze revert c", "d": "no free worker", "e": ""} {
 		out.Reset()
 		was := f.actors[name]
 		a, err := c.started(t.Context(), name)
@@ -205,13 +205,10 @@ func TestDeletePatternAsks(t *testing.T) {
 	}
 }
 
-func TestResumeCrashedNeedsRevert(t *testing.T) {
+func TestResumeLeavesCrashed(t *testing.T) {
 	c, f, out := setup(map[string]ateapipb.ActorState{"a": crashed})
-	if c.resume(t.Context(), []string{"a"}, false, nil) == nil || f.actors["a"] != crashed || !strings.Contains(out.String(), "--revert") {
+	if c.resume(t.Context(), []string{"a"}, nil) == nil || f.actors["a"] != crashed || !strings.Contains(out.String(), "doze revert a") {
 		t.Fatal(out)
-	}
-	if err := c.resume(t.Context(), []string{"a"}, true, nil); err != nil || f.actors["a"] != running {
-		t.Fatal(err)
 	}
 }
 

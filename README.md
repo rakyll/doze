@@ -42,8 +42,7 @@ doze exec web-1                        # open a shell, resuming the actor if nee
 doze exec web-1 -- ls /workspace       # or run one command
 doze exec web-1 --env DEBUG=1 -- env   # with environment variables
 doze suspend 'web-*'                   # suspend everything that matches
-doze resume web-1 --revert             # roll a crashed actor back to its last snapshot and resume it
-doze revert web-1                      # roll back to the last snapshot and stay suspended
+doze revert web-1                      # roll back to the last snapshot, for example after a crash; resume starts it again
 doze tag web-1 v1                      # save a suspended actor as a tag
 doze create --from v1 -n 3             # create v1-1, v1-2 and v1-3 from it
 doze tag                               # list tags

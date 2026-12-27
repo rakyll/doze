@@ -359,7 +359,7 @@ func (c *commands) suspend(ctx context.Context, args []string) error {
 	})
 }
 
-func (c *commands) resume(ctx context.Context, args []string, revert bool, env []string) error {
+func (c *commands) resume(ctx context.Context, args []string, env []string) error {
 	names, actors, _, err := c.find(ctx, args)
 	if err != nil {
 		return err
@@ -373,12 +373,7 @@ func (c *commands) resume(ctx context.Context, args []string, revert bool, env [
 			}
 			return "already running", nil
 		case ateapipb.ActorState_ACTOR_STATE_CRASHED:
-			if !revert {
-				return "", fmt.Errorf("has crashed (%s); --revert rolls it back to its last snapshot, losing later changes", st.GetCrash().GetMessage())
-			}
-			if err := c.api.Revert(ctx, name); err != nil {
-				return "", err
-			}
+			return "", fmt.Errorf("has crashed (%s); doze revert %s rolls it back to its last snapshot, losing later changes", st.GetCrash().GetMessage(), name)
 		}
 		if len(env) > 0 {
 			if err := c.setEnv(ctx, name, env); err != nil {

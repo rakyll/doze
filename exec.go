@@ -63,7 +63,7 @@ func (c *commands) started(ctx context.Context, name string) (*ateapipb.Actor, e
 		}
 	}
 	if a.GetStatus().GetState() == ateapipb.ActorState_ACTOR_STATE_CRASHED {
-		return nil, fmt.Errorf("%s has crashed (%s); doze resume %s --revert rolls it back to its last snapshot, losing later changes", name, a.GetStatus().GetCrash().GetMessage(), name)
+		return nil, fmt.Errorf("%s has crashed (%s); doze revert %s rolls it back to its last snapshot, losing later changes", name, a.GetStatus().GetCrash().GetMessage(), name)
 	}
 	return a, nil
 }

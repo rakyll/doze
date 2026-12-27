@@ -36,7 +36,7 @@ func TestResumeEnvNeverLosesState(t *testing.T) {
 	c, f, out := setup(map[string]ateapipb.ActorState{"new": suspended, "used": suspended, "up": running, "copy": suspended})
 	f.own = map[string]bool{"used": true}
 	f.from = map[string]string{"copy": "v1"}
-	if c.resume(t.Context(), []string{"*"}, false, []string{"A=1"}) == nil {
+	if c.resume(t.Context(), []string{"*"}, []string{"A=1"}) == nil {
 		t.Fatal("no error")
 	}
 	if want := map[string][]string{"new": {"A=1"}}; !reflect.DeepEqual(f.env, want) || f.actors["new"] != running || f.actors["used"] != suspended || f.actors["copy"] != suspended {
