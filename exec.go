@@ -42,18 +42,40 @@ func inActor(uid, container string, env, command []string) []string {
 // don't match the ones inside the container.
 const signalScript = `for p in /proc/[0-9]*; do grep -q "$1" $p/environ 2>/dev/null && kill -$2 ${p#/proc/}; done; true`
 
-func (c *commands) exec(ctx context.Context, k *kube, name string, env, command []string) error {
+// started returns an actor, resumed if it was suspended. It doesn't revert a
+// crashed one, since that loses changes.
+func (c *commands) started(ctx context.Context, name string) (*ateapipb.Actor, error) {
 	a, err := c.one(ctx, name)
+	if err != nil {
+		return nil, err
+	}
+	switch a.GetStatus().GetState() {
+	case ateapipb.ActorState_ACTOR_STATE_SUSPENDED, ateapipb.ActorState_ACTOR_STATE_RESUMING:
+		fmt.Fprintf(c.errOut, "Resuming %s\n", name)
+		ctx, cancel := context.WithTimeout(ctx, 3*time.Minute)
+		defer cancel()
+		// This joins a resume that is already under way.
+		if err := c.api.Resume(ctx, name); err != nil {
+			return nil, fmt.Errorf("resuming %s: %s", name, reason(err))
+		}
+		if a, err = c.one(ctx, name); err != nil {
+			return nil, err
+		}
+	}
+	if a.GetStatus().GetState() == ateapipb.ActorState_ACTOR_STATE_CRASHED {
+		return nil, fmt.Errorf("%s has crashed (%s); doze resume %s --revert rolls it back to its last snapshot, losing later changes", name, a.GetStatus().GetCrash().GetMessage(), name)
+	}
+	return a, nil
+}
+
+func (c *commands) exec(ctx context.Context, k *kube, name string, env, command []string) error {
+	a, err := c.started(ctx, name)
 	if err != nil {
 		return err
 	}
 	p, ok := workerPod(a)
 	if !ok {
-		hint := ""
-		if a.GetStatus().GetState() == ateapipb.ActorState_ACTOR_STATE_SUSPENDED {
-			hint = "; run doze resume " + name + " first"
-		}
-		return fmt.Errorf("%s is %s%s", name, state(a), hint)
+		return fmt.Errorf("%s is %s, so nothing can run in it now", name, state(a))
 	}
 	if class := a.GetStatus().GetWorkerAssignment().GetSandboxRuntime().GetSandboxClass(); class != "" && class != "gvisor" {
 		return fmt.Errorf("exec only works on gVisor workers, and %s runs on %s", name, class)

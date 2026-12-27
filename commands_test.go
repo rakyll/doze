@@ -165,6 +165,23 @@ func TestCreateResume(t *testing.T) {
 	}
 }
 
+func TestExecResumes(t *testing.T) {
+	c, f, out := setup(map[string]ateapipb.ActorState{"a": suspended, "b": running, "c": crashed, "d": suspended, "e": ateapipb.ActorState_ACTOR_STATE_RESUMING})
+	f.stuck = "d"
+	for name, want := range map[string]string{"a": "", "b": "", "c": "--revert", "d": "no free worker", "e": ""} {
+		out.Reset()
+		was := f.actors[name]
+		a, err := c.started(t.Context(), name)
+		if want != "" {
+			if err == nil || !strings.Contains(err.Error(), want) || f.actors[name] != was {
+				t.Errorf("%s: %v, now %s", name, err, f.actors[name])
+			}
+		} else if err != nil || a.GetStatus().GetState() != running || (out.Len() > 0) != (was != running) {
+			t.Errorf("%s: %v, %v, said %q", name, a, err, out)
+		}
+	}
+}
+
 func TestUnknownNameChangesNothing(t *testing.T) {
 	c, f, _ := setup(map[string]ateapipb.ActorState{"a": running})
 	if c.delete(t.Context(), []string{"a", "typo"}, true, nil) == nil || len(f.actors) != 1 {

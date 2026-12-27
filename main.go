@@ -33,8 +33,9 @@ const usage = `Create, suspend, resume and delete actors on Agent Substrate.
 create leaves actors suspended; resume, or create --resume, starts them. An
 actor runs its image's own program, or the command after --. Images that only
 start a shell, such as alpine or golang, sit idle.
-With no command, exec opens a shell. suspend, resume, revert and delete accept
-patterns, such as 'web-*' (quote them).
+With no command, exec opens a shell. It resumes a suspended actor first, and
+leaves it running.
+suspend, resume, revert and delete accept patterns, such as 'web-*' (quote them).
 revert rolls actors back to their last snapshot, losing later changes, and
 leaves them suspended.
 

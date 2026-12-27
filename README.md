@@ -38,7 +38,7 @@ doze resume 'web-*'                    # start them, or wake them up
 doze resume web-1 --env PORT=80        # set variables on an actor's first start
 doze ls                                # list actors
 doze logs web-1 -f                     # follow an actor's output
-doze exec web-1                        # open a shell (gVisor workers only)
+doze exec web-1                        # open a shell, resuming the actor if needed (gVisor workers only)
 doze exec web-1 -- ls /workspace       # or run one command
 doze exec web-1 --env DEBUG=1 -- env   # with environment variables
 doze suspend 'web-*'                   # suspend everything that matches
