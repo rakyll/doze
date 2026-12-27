@@ -50,12 +50,6 @@ type Reverter interface {
 	Revert(ctx context.Context, a Actor) (changed bool, err error)
 }
 
-type EnvSetter interface {
-	// SetEnv changes the variables a suspended actor's program starts with. It
-	// fails if that would lose saved state.
-	SetEnv(ctx context.Context, name string, env []string) error
-}
-
 type Tagger interface {
 	Tags(ctx context.Context) ([]Tag, error)
 	// CreateTag saves a suspended actor.

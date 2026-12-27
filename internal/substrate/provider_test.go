@@ -28,8 +28,7 @@ type fake struct {
 	tags   []*ateapipb.Tag
 	from   map[string]string // the tag each actor was created from
 	own    map[string]bool   // actors with a snapshot of their own
-	env    map[string][]string
-	stuck  string // an actor that can't be resumed
+	stuck  string            // an actor that can't be resumed
 }
 
 func (f *fake) set(name string, s ateapipb.ActorState) error {
@@ -192,13 +191,6 @@ func TestDeletePatternAsks(t *testing.T) {
 	}
 	if want := map[string]ateapipb.ActorState{"db": running}; !reflect.DeepEqual(f.actors, want) {
 		t.Fatal(f.actors)
-	}
-}
-
-func TestResumeLeavesCrashed(t *testing.T) {
-	c, f, out := setup(map[string]ateapipb.ActorState{"a": crashed})
-	if c.Resume(t.Context(), []string{"a"}, nil) == nil || f.actors["a"] != crashed || !strings.Contains(out.String(), "doze revert a") {
-		t.Fatal(out)
 	}
 }
 

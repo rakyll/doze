@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -162,7 +163,7 @@ func CheckLifecycle(t *testing.T, c *cli.Commands, f *Cloud, out *bytes.Buffer, 
 	if err := c.Create(ctx, s); err == nil || !strings.Contains(out.String(), "web-1  already exists") {
 		t.Fatal(err, out)
 	}
-	if err := c.Resume(ctx, []string{"web-1"}, nil); err != nil || states() != "web-1=running web-2=suspended " {
+	if _, err := c.Started(ctx, "web-1"); err != nil || states() != "web-1=running web-2=suspended " {
 		t.Fatal(err, out, states())
 	}
 	out.Reset()
@@ -218,6 +219,7 @@ func CheckExec(t *testing.T, c *cli.Commands) {
 	if err := <-p.Done; !errors.As(err, &code) || code != 137 {
 		t.Fatal(err)
 	}
+	checkCp(t, c)
 	// Stopping to wait doesn't hang on a command that goes on.
 	a, _ := c.One(t.Context(), "a")
 	ctx, cancel := context.WithCancel(t.Context())
@@ -245,5 +247,50 @@ func CheckRefusals(t *testing.T, c *cli.Commands, s provider.Spec, changes ...fu
 		if err := c.Create(t.Context(), s); err == nil || !strings.HasPrefix(err.Error(), c.Provider.Name()+" ") {
 			t.Errorf("%+v: %v", s, err)
 		}
+	}
+}
+
+// checkCp copies a directory there and back. The fakes run commands on this
+// machine, so both sides are local directories.
+func checkCp(t *testing.T, c *cli.Commands) {
+	t.Helper()
+	t.Setenv("COPYFILE_DISABLE", "1") // macOS's tar would add files
+	src, there, back := t.TempDir(), t.TempDir(), t.TempDir()
+	binary := make([]byte, 100_000)
+	for i := range binary {
+		binary[i] = byte(i * i >> 3)
+	}
+	long := strings.Repeat("d", 90) + "/" + strings.Repeat("e", 120)
+	os.MkdirAll(filepath.Join(src, filepath.Dir(long)), 0o755)
+	os.WriteFile(filepath.Join(src, long), binary, 0o755)
+	os.WriteFile(filepath.Join(src, "it's empty"), nil, 0o600)
+	os.Symlink("it's empty", filepath.Join(src, "link"))
+	cp := func(args ...string) {
+		t.Helper()
+		a, err := cli.ParseCp(args)
+		if err == nil {
+			err = c.Cp(t.Context(), a)
+		}
+		if err != nil {
+			t.Fatal(args, err)
+		}
+	}
+	cp(src, "a:"+there+"/new")
+	cp("a:"+there+"/new/.", back)
+	cp("a:"+there+"/new/"+long, back+"/one")
+	for _, name := range []string{long, "one"} {
+		got, err := os.ReadFile(filepath.Join(back, name))
+		if err != nil || !bytes.Equal(got, binary) {
+			t.Fatal(name, err, len(got))
+		}
+		if info, _ := os.Stat(filepath.Join(back, name)); info.Mode() != 0o755 {
+			t.Fatal(info.Mode())
+		}
+	}
+	if to, err := os.Readlink(filepath.Join(back, "link")); err != nil || to != "it's empty" {
+		t.Fatal(to, err)
+	}
+	if info, err := os.Stat(filepath.Join(back, "link")); err != nil || info.Size() != 0 || info.Mode() != 0o600 {
+		t.Fatal(info, err)
 	}
 }

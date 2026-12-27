@@ -21,7 +21,7 @@ import (
 )
 
 const usage = `Manage resumable sandboxes, called actors, on Agent Substrate, E2B, Modal,
-Tensorlake and Vercel.
+Tensorlake and Vercel Sandbox.
 
   doze create <image> [--cpu 1] [--memory 1Gi] [--name web]
                      [--keep memory|files|volumes] [--resume] [-- command...]
@@ -29,20 +29,23 @@ Tensorlake and Vercel.
   doze ls
   doze logs    <name> [-f] [--tail 20]
   doze exec    <name> [--env NAME=value] [-- command...]
+  doze cp      <path> <name>:<path>   copy a file or directory to an actor
+  doze cp      <name>:<path> <path>   or from it
   doze suspend <name>...
-  doze resume  <name>... [--env NAME=value]
   doze revert  <name>... [--yes]
   doze delete  <name>... [--yes]
   doze tag     <name> <tag>     save a suspended actor as a tag
   doze tag                      list tags
   doze tag     delete <tag>...  delete tags
 
-create leaves actors suspended; resume, or create --resume, starts them. An
-actor runs its image's own program, or the command after --. Images that only
+create leaves actors suspended, unless it has --resume. exec and cp resume a
+suspended actor first, and leave it running.
+An actor runs its image's own program, or the command after --. Images that only
 start a shell, such as alpine or golang, sit idle.
-With no command, exec opens a shell. It resumes a suspended actor first, and
-leaves it running.
-suspend, resume, revert and delete accept patterns, such as 'web-*' (quote them).
+With no command, exec opens a shell.
+cp follows the rules of cp -r: it copies into the destination if that is a
+directory, and otherwise to that name. dir/. copies what is in dir.
+suspend, revert and delete accept patterns, such as 'web-*' (quote them).
 revert rolls actors back to their last snapshot, losing later changes, and
 leaves them suspended.
 
@@ -52,22 +55,18 @@ Every command also takes:
 With exec, put flags before the command.
 
 --env can be repeated, and --env NAME copies the value from your environment.
-With exec it is for that command only. With resume the actor keeps it, but only
-actors that have no saved state yet, or keep only volumes, can take it: their
-program starts over. The values are stored in the actor's template, where
-others with access to the cluster may see them.
 
 Actors run on Agent Substrate, unless DOZE_PROVIDER says otherwise:
   DOZE_PROVIDER=e2b         E2B, with E2B_API_KEY
   DOZE_PROVIDER=tensorlake  Tensorlake, with TENSORLAKE_API_KEY
   DOZE_PROVIDER=modal       Modal, with MODAL_TOKEN_ID and MODAL_TOKEN_SECRET
-  DOZE_PROVIDER=vercel      Vercel, with VERCEL_TOKEN, VERCEL_TEAM_ID and
+  DOZE_PROVIDER=vercel      Vercel Sandbox, with VERCEL_TOKEN, VERCEL_TEAM_ID and
                             VERCEL_PROJECT_ID; images must be in its registry
-E2B and Tensorlake only support --keep memory. Modal and Vercel can't save
-running processes, so they need --keep files, and start the actor's program over
-with every resume. None of them has logs, tags, revert or resume --env, and they
-suspend actors by themselves after a while: E2B after an hour, Modal after a day,
-Vercel after 45 minutes, and Tensorlake when idle for as long as your plan says.
+E2B and Tensorlake only support --keep memory. Modal and Vercel Sandbox can't
+save running processes, so they need --keep files, and start the actor's program
+over with every resume. None of them has logs, tags or revert, and they suspend
+actors by themselves after a while: E2B after an hour, Modal after a day, Vercel
+Sandbox after 45 minutes, and Tensorlake when idle for as long as your plan says.
 
 Set SUBSTRATE_ENDPOINT to the control API's host:port to connect to it directly
 instead of through a port-forward.
@@ -108,15 +107,13 @@ func run(ctx context.Context, args []string) error {
 		fs.StringVar(&spec.Name, "name", "", "actor name (default: from the image)")
 		fs.StringVar(&spec.From, "from", "", "start from a tag instead of an image, with its settings")
 		fs.BoolVar(&spec.Resume, "resume", false, "resume the actor right after creating it")
-	case "ls":
+	case "ls", "cp":
 	case "logs":
 		fs.BoolVarP(&follow, "follow", "f", false, "keep printing new output, through suspends and moves")
 		fs.IntVar(&tail, "tail", -1, "only the last lines so far (default: all)")
 	case "exec":
 		fs.StringArrayVarP(&env, "env", "e", nil, "set a variable for the command, as NAME=value")
 	case "suspend":
-	case "resume":
-		fs.StringArrayVarP(&env, "env", "e", nil, "set a variable for the actor from now on, as NAME=value")
 	case "revert", "delete":
 		fs.BoolVarP(&yes, "yes", "y", false, "don't ask before changing what a pattern matched")
 	case "tag":
@@ -148,6 +145,12 @@ func run(ctx context.Context, args []string) error {
 	}
 	if err := provider.ValidName("atespace", atespace); err != nil {
 		return err
+	}
+	var cp cli.CpArgs
+	if cmd == "cp" {
+		if cp, err = cli.ParseCp(rest); err != nil {
+			return err
+		}
 	}
 	switch {
 	case cmd == "create" && spec.From != "":
@@ -194,10 +197,10 @@ func run(ctx context.Context, args []string) error {
 		return c.Logs(ctx, rest[0], follow, tail)
 	case "exec":
 		return c.Exec(ctx, rest[0], env, rest[1:])
+	case "cp":
+		return c.Cp(ctx, cp)
 	case "suspend":
 		return c.Suspend(ctx, rest)
-	case "resume":
-		return c.Resume(ctx, rest, env)
 	case "revert":
 		return c.Revert(ctx, rest, yes, cli.Confirm(where))
 	case "tag":

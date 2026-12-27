@@ -1,4 +1,4 @@
-// Package vercel runs actors on Vercel.
+// Package vercel runs actors on Vercel Sandbox.
 package vercel
 
 import (
@@ -25,7 +25,7 @@ import (
 // actor's name and atespace are in the sandbox's name.
 //
 // A sandbox has sessions: one ends with every suspend, which saves the files, and
-// another starts with every resume. Vercel doesn't run an image's own program,
+// another starts with every resume. Vercel Sandbox doesn't run an image's own program,
 // so doze starts the actor's when a session does.
 type Provider struct {
 	provider.API
@@ -35,7 +35,7 @@ type Provider struct {
 }
 
 const (
-	// vercelLife is how long a session runs before Vercel ends it. It is the
+	// vercelLife is how long a session runs before Vercel Sandbox ends it. It is the
 	// most that every plan allows.
 	life     = 45 * time.Minute
 	registry = "vcr.vercel.com"
@@ -46,7 +46,7 @@ const (
 func New(atespace string, log io.Writer) (*Provider, error) {
 	token, team, project := os.Getenv("VERCEL_TOKEN"), os.Getenv("VERCEL_TEAM_ID"), os.Getenv("VERCEL_PROJECT_ID")
 	if token == "" || team == "" || project == "" {
-		return nil, errors.New("Vercel needs VERCEL_TOKEN, VERCEL_TEAM_ID and VERCEL_PROJECT_ID to be set; tokens are at https://vercel.com/account/settings/tokens")
+		return nil, errors.New("Vercel Sandbox needs VERCEL_TOKEN, VERCEL_TEAM_ID and VERCEL_PROJECT_ID to be set; tokens are at https://vercel.com/account/settings/tokens")
 	}
 	prefix, err := provider.ActorPrefix(atespace)
 	if err != nil {
@@ -54,11 +54,11 @@ func New(atespace string, log io.Writer) (*Provider, error) {
 	}
 	base := strings.TrimRight(cmp.Or(os.Getenv("VERCEL_API_URL"), "https://api.vercel.com"), "/")
 	return &Provider{
-		API:  provider.NewAPI("Vercel", base, "Authorization", "Bearer "+token),
+		API:  provider.NewAPI("Vercel Sandbox", base, "Authorization", "Bearer "+token),
 		team: team, project: project, prefix: prefix, log: log, poll: 2 * time.Second}, nil
 }
 
-func (v *Provider) Name() string { return "Vercel" }
+func (v *Provider) Name() string { return "Vercel Sandbox" }
 
 type sandbox struct {
 	Name     string `json:"name"`
@@ -130,21 +130,21 @@ func (v *Provider) Get(ctx context.Context, name string) (provider.Actor, error)
 }
 
 func (v *Provider) Prepare(ctx context.Context, s provider.Spec) (create func(context.Context, string) error, idle bool, err error) {
-	if err := s.OnlyKeeps("Vercel", "files"); err != nil {
+	if err := s.OnlyKeeps("Vercel Sandbox", "files"); err != nil {
 		return nil, false, err
 	}
 	cpu, mem := s.Limits()
 	cpus := cpu / 1000
 	switch host, _, more := strings.Cut(s.Image, "/"); {
 	case more && strings.ContainsAny(host, ".:") && host != registry:
-		return nil, false, fmt.Errorf("Vercel only runs images from its own registry, %s, and %s is elsewhere; push it there first: https://vercel.com/docs/sandbox/concepts/images", registry, s.Image)
+		return nil, false, fmt.Errorf("Vercel Sandbox only runs images from its own registry, %s, and %s is elsewhere; push it there first: https://vercel.com/docs/sandbox/concepts/images", registry, s.Image)
 	case cpu%1000 != 0 || cpus != 1 && cpus%2 != 0:
-		return nil, false, fmt.Errorf("Vercel needs 1 CPU or an even number, so --cpu can't be %s", s.CPU)
+		return nil, false, fmt.Errorf("Vercel Sandbox needs 1 CPU or an even number, so --cpu can't be %s", s.CPU)
 	case mem > cpus*2<<30:
-		return nil, false, fmt.Errorf("Vercel gives actors 2Gi of memory for each CPU, so --memory %s needs a higher --cpu", s.Memory)
+		return nil, false, fmt.Errorf("Vercel Sandbox gives actors 2Gi of memory for each CPU, so --memory %s needs a higher --cpu", s.Memory)
 	}
 	if len(s.Command) == 0 {
-		fmt.Fprintf(v.log, "Vercel doesn't run an image's own program, so the actor will sit idle when resumed. Get in with doze exec, or run something with: doze create %s --keep files -- <command>\n", s.Image)
+		fmt.Fprintf(v.log, "Vercel Sandbox doesn't run an image's own program, so the actor will sit idle when resumed. Get in with doze exec, or run something with: doze create %s --keep files -- <command>\n", s.Image)
 	}
 	return func(ctx context.Context, name string) error {
 		in := map[string]any{
@@ -154,7 +154,7 @@ func (v *Provider) Prepare(ctx context.Context, s provider.Spec) (create func(co
 			"resources":          map[string]any{"vcpus": cpus, "memory": cpus * 2048},
 			"timeout":            life.Milliseconds(),
 			"persistent":         true,
-			"snapshotExpiration": 0, // or Vercel deletes the files after a while
+			"snapshotExpiration": 0, // or Vercel Sandbox deletes the files after a while
 		}
 		if len(s.Command) > 0 {
 			in["env"] = map[string]string{programVar: provider.ShellQuote(s.Command)}
@@ -169,7 +169,7 @@ func (v *Provider) Prepare(ctx context.Context, s provider.Spec) (create func(co
 		if _, err := v.Call(ctx, "POST", "/v4/sandboxes?"+url.Values{"teamId": {v.team}}.Encode(), in, &made); err != nil {
 			return err
 		}
-		// Vercel can't make a sandbox that is stopped.
+		// Vercel Sandbox can't make a sandbox that is stopped.
 		if err := v.Suspend(ctx, name); err != nil {
 			return fmt.Errorf("was created, but could not be suspended, so it may be running: %w", err)
 		}
@@ -222,7 +222,7 @@ func (v *Provider) Suspend(ctx context.Context, name string) error {
 		return err
 	}
 	if s, err = v.settled(ctx, name); err == nil && s.Status != "stopped" {
-		err = fmt.Errorf("is %s again after Vercel stopped it", s.Status)
+		err = fmt.Errorf("is %s again after Vercel Sandbox stopped it", s.Status)
 	}
 	return err
 }
@@ -250,7 +250,7 @@ func (v *Provider) Exec(ctx context.Context, a provider.Actor, env, command []st
 	})}, nil
 }
 
-// keepAwake stops Vercel from ending a session under a command that takes long.
+// keepAwake stops Vercel Sandbox from ending a session under a command that takes long.
 // A plan's own limit still applies, so failing is fine.
 func (v *Provider) keepAwake(ctx context.Context, session string) {
 	const every = 10 * time.Minute
@@ -308,7 +308,7 @@ func (v *Provider) start(ctx context.Context, session string, env, command []str
 			continue
 		}
 		if m.Stream == "error" {
-			return errors.New("Vercel: " + provider.Plain(m.Data))
+			return errors.New("Vercel Sandbox: " + provider.Plain(m.Data))
 		}
 		var s string
 		if err := json.Unmarshal(m.Data, &s); err != nil {

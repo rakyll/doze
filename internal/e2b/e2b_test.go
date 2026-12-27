@@ -274,7 +274,7 @@ func TestE2BLifecycle(t *testing.T) {
 	if err := c.Create(ctx, providertest.Spec(image, "web-1")); err == nil || !strings.Contains(out.String(), "already exists") || len(f.builds) != 1 {
 		t.Fatal(err, out)
 	}
-	if err := c.Resume(ctx, []string{"web-2"}, nil); err != nil || f.state("web-2") != "running" {
+	if _, err := c.Started(ctx, "web-2"); err != nil || f.state("web-2") != "running" {
 		t.Fatal(err)
 	}
 	out.Reset()

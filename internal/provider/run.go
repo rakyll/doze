@@ -50,6 +50,7 @@ func Feed(ctx context.Context, stdin io.Reader, errOut io.Writer, send func(data
 	for {
 		n, err := stdin.Read(buf)
 		if n > 0 && !try(buf[:n], false) {
+			send(nil, true) // don't leave the command waiting for the rest
 			return
 		}
 		if err != nil {

@@ -39,13 +39,19 @@ func (c *Commands) Started(ctx context.Context, name string) (provider.Actor, er
 	return a, nil
 }
 
-func (c *Commands) Exec(ctx context.Context, name string, env, command []string) error {
+// running is Started for when a command has to run in the actor.
+func (c *Commands) running(ctx context.Context, name string) (provider.Actor, error) {
 	a, err := c.Started(ctx, name)
+	if err == nil && a.State != provider.StateRunning {
+		err = fmt.Errorf("%s is %s, so nothing can run in it now", name, a.State)
+	}
+	return a, err
+}
+
+func (c *Commands) Exec(ctx context.Context, name string, env, command []string) error {
+	a, err := c.running(ctx, name)
 	if err != nil {
 		return err
-	}
-	if a.State != provider.StateRunning {
-		return fmt.Errorf("%s is %s, so nothing can run in it now", name, a.State)
 	}
 	tty := term.IsTerminal(int(os.Stdin.Fd()))
 	if len(command) == 0 {

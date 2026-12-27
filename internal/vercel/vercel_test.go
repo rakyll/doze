@@ -48,7 +48,7 @@ func (f fake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		json.Unmarshal(body, &in)
 		name := in["name"].(string)
 		if in["persistent"] != true || in["snapshotExpiration"] != 0.0 || in["projectId"] != "project" {
-			f.T.Error("Vercel would lose the files", in)
+			f.T.Error("Vercel Sandbox would lose the files", in)
 		}
 		if f.Sandboxes[name] != nil {
 			fail(400, "name taken")
@@ -209,7 +209,7 @@ func TestVercel(t *testing.T) {
 	}
 	sb := f.Sandboxes["doze-t--a"]
 	for range 2 { // the program starts once for each resume
-		if err := c.Resume(t.Context(), []string{"a"}, nil); err != nil {
+		if _, err := c.Started(t.Context(), "a"); err != nil {
 			t.Fatal(err, out)
 		}
 		if err := c.Provider.Resume(t.Context(), "a"); err != nil { // it already runs
@@ -222,7 +222,7 @@ func TestVercel(t *testing.T) {
 	if sb.Starts != 2 || sb.Program[1] != "it's $HOME\n" {
 		t.Fatalf("%+v", sb)
 	}
-	if err := c.Resume(t.Context(), []string{"a"}, nil); err != nil {
+	if _, err := c.Started(t.Context(), "a"); err != nil {
 		t.Fatal(err)
 	}
 	providertest.CheckExec(t, c)

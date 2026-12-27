@@ -248,7 +248,7 @@ func TestModal(t *testing.T) {
 	if l := fmt.Sprint(f.layers); !strings.Contains(l, "@sha256:") || !strings.HasSuffix(l, "[FROM base ENTRYPOINT []]]") {
 		t.Fatal(l)
 	}
-	if err := c.Resume(t.Context(), []string{"a"}, nil); err != nil {
+	if _, err := c.Started(t.Context(), "a"); err != nil {
 		t.Fatal(err, out)
 	}
 	providertest.CheckExec(t, c)

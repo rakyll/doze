@@ -34,8 +34,6 @@ type api interface {
 	Suspend(ctx context.Context, name string) error
 	Revert(ctx context.Context, name string) error
 	Delete(ctx context.Context, name string) error
-	// SetEnv makes a suspended actor start over with env added.
-	SetEnv(ctx context.Context, a *ateapipb.Actor, env []string) error
 	Tags(ctx context.Context) ([]*ateapipb.Tag, error)
 	CreateTag(ctx context.Context, actor, tag string) error
 	DeleteTag(ctx context.Context, tag string) error
@@ -54,7 +52,6 @@ var _ interface {
 	provider.Provider
 	provider.Logger
 	provider.Reverter
-	provider.EnvSetter
 	provider.Tagger
 } = (*Provider)(nil)
 
@@ -193,27 +190,6 @@ func (p *Provider) Revert(ctx context.Context, a provider.Actor) (changed bool, 
 	return true, p.api.Revert(ctx, a.Name)
 }
 
-func (p *Provider) SetEnv(ctx context.Context, name string, env []string) error {
-	a, err := p.api.Get(ctx, name) // again, for its latest version
-	if err != nil {
-		return err
-	}
-	if losesState(a) {
-		return errors.New("has saved state, and --env would restart its program and lose everything outside /workspace; use doze exec --env instead, or set it on a new actor's first resume")
-	}
-	return p.api.SetEnv(ctx, a, env)
-}
-
-// losesState reports whether an actor has saved state that restarting its
-// program would lose. An actor that was never suspended has nothing but the
-// snapshot Substrate warms up for its template, and volumes survive restarts.
-func losesState(a *ateapipb.Actor) bool {
-	return slices.ContainsFunc(a.GetStatus().GetSnapshots(), func(s *ateapipb.Snapshot) bool {
-		own := s.GetOwner() == ateapipb.SnapshotOwner_SNAPSHOT_OWNER_ACTOR || a.GetSourceTag() != nil
-		return own && s.GetFidelity() != ateapipb.SnapshotFidelity_SNAPSHOT_FIDELITY_VOLUMES
-	})
-}
-
 func saved(s *ateapipb.Snapshot) bool {
 	return s.GetDurableSnapshot().GetState() == ateapipb.SnapshotStorageState_SNAPSHOT_STORAGE_STATE_COMPLETED
 }
@@ -256,7 +232,7 @@ func (p *Provider) DeleteTag(ctx context.Context, name string) error {
 	}
 	if len(users) > 0 {
 		slices.Sort(users)
-		return fmt.Errorf("is the only snapshot of %s; delete them, or resume and then suspend them, first", strings.Join(users, ", "))
+		return fmt.Errorf("is the only snapshot of %s; delete them, or wake them with doze exec and suspend them again, first", strings.Join(users, ", "))
 	}
 	return p.api.DeleteTag(ctx, name)
 }

@@ -187,37 +187,6 @@ func (c *Commands) Suspend(ctx context.Context, args []string) error {
 	})
 }
 
-func (c *Commands) Resume(ctx context.Context, args []string, env []string) error {
-	var setter provider.EnvSetter
-	if len(env) > 0 {
-		var err error
-		if setter, err = provider.As[provider.EnvSetter](c.Provider, "resume --env"); err != nil {
-			return err
-		}
-	}
-	names, actors, _, err := c.find(ctx, args)
-	if err != nil {
-		return err
-	}
-	return c.each(ctx, names, func(ctx context.Context, name string) (string, error) {
-		switch actors[name].State {
-		case provider.StateRunning:
-			if len(env) > 0 {
-				return "", errors.New("is already running, so --env can't change it; use doze exec --env")
-			}
-			return "already running", nil
-		case provider.StateCrashed:
-			return "", fmt.Errorf("has crashed (%s); doze revert %s rolls it back to its last snapshot, losing later changes", actors[name].Crash, name)
-		}
-		if len(env) > 0 {
-			if err := setter.SetEnv(ctx, name, env); err != nil {
-				return "", err
-			}
-		}
-		return "running", c.Provider.Resume(ctx, name)
-	})
-}
-
 func (c *Commands) Delete(ctx context.Context, args []string, yes bool, confirm func(string) (bool, error)) error {
 	names, _, pattern, err := c.find(ctx, args)
 	if err != nil {
