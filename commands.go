@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -28,11 +29,15 @@ type api interface {
 	// the image has nothing to run, so the template just sleeps.
 	EnsureTemplate(ctx context.Context, spec createSpec) (name string, idle bool, err error)
 	Get(ctx context.Context, name string) (*ateapipb.Actor, error)
-	Create(ctx context.Context, name, template string) error
+	// Create starts from the snapshot in tag, unless that is empty.
+	Create(ctx context.Context, name, template, tag string) error
 	Resume(ctx context.Context, name string) error
 	Suspend(ctx context.Context, name string) error
 	Revert(ctx context.Context, name string) error
 	Delete(ctx context.Context, name string) error
+	Tags(ctx context.Context) ([]*ateapipb.Tag, error)
+	CreateTag(ctx context.Context, actor, tag string) error
+	DeleteTag(ctx context.Context, tag string) error
 }
 
 type commands struct {
@@ -46,6 +51,7 @@ type createSpec struct {
 	image, name, cpu, memory, keep string
 	command                        []string
 	count                          int
+	from                           string // a tag, instead of an image
 }
 
 var keeps = map[string]ateapipb.SnapshotFidelity{
@@ -103,7 +109,7 @@ var notNameChar = regexp.MustCompile(`[^a-z0-9]+`)
 func (s createSpec) names(taken map[string]bool) []string {
 	base := s.name
 	if base == "" {
-		ref, _, _ := strings.Cut(s.image, "@")
+		ref, _, _ := strings.Cut(cmp.Or(s.from, s.image), "@")
 		ref, _, _ = strings.Cut(path.Base(ref), ":")
 		base = strings.Trim(notNameChar.ReplaceAllString(strings.ToLower(ref), "-"), "-")
 		base = strings.TrimRight(base[:min(len(base), 50)], "-")
@@ -169,8 +175,7 @@ func (c *commands) list(ctx context.Context) ([]*ateapipb.Actor, error) {
 }
 
 // checkFits fails when no worker could ever hold the actor, even an empty one.
-func (c *commands) checkFits(ctx context.Context, s createSpec) error {
-	cpu, mem := s.limits()
+func (c *commands) checkFits(ctx context.Context, cpu, mem int64) error {
 	workers, err := c.api.Workers(ctx)
 	if err != nil {
 		return err
@@ -192,12 +197,22 @@ func (c *commands) checkFits(ctx context.Context, s createSpec) error {
 		return errors.New("the cluster has no workers")
 	}
 	have := most.GetStatus().GetCapacity()
-	return fmt.Errorf("no worker can hold %s CPU and %s; the largest has %s CPU and %s", s.cpu, s.memory,
+	return fmt.Errorf("no worker can hold %s CPU and %s; the largest has %s CPU and %s", formatCPU(cpu), formatMemory(mem),
 		formatCPU(have.GetCpuMillicores()), formatMemory(have.GetMemoryBytes()))
 }
 
 func (c *commands) create(ctx context.Context, s createSpec) error {
-	if err := c.checkFits(ctx, s); err != nil {
+	cpu, mem := s.limits()
+	tmpl := ""
+	if s.from != "" {
+		t, err := c.fromTag(ctx, s.from)
+		if err != nil {
+			return err
+		}
+		lim := t.GetResources().GetLimits()
+		tmpl, cpu, mem = t.GetMetadata().GetName(), lim.GetCpuMillicores(), lim.GetMemoryBytes()
+	}
+	if err := c.checkFits(ctx, cpu, mem); err != nil {
 		return err
 	}
 	actors, err := c.list(ctx)
@@ -212,15 +227,17 @@ func (c *commands) create(ctx context.Context, s createSpec) error {
 	if err := validName("actor", names[len(names)-1]); err != nil {
 		return err
 	}
-	tmpl, idle, err := c.api.EnsureTemplate(ctx, s)
-	if err != nil {
-		return err
+	idle := false
+	if s.from == "" {
+		if tmpl, idle, err = c.api.EnsureTemplate(ctx, s); err != nil {
+			return err
+		}
 	}
 	if idle {
 		fmt.Fprintf(c.errOut, "%s only starts a shell, so its actors will sit idle. Get in with doze exec, or run something with: doze create %s -- <command>\n", s.image, s.image)
 	}
 	return c.each(ctx, names, func(ctx context.Context, name string) (string, error) {
-		if err := c.api.Create(ctx, name, tmpl); err != nil {
+		if err := c.api.Create(ctx, name, tmpl, s.from); err != nil {
 			return "", err
 		}
 		if err := c.api.Resume(ctx, name); err != nil {

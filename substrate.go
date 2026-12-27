@@ -69,11 +69,37 @@ func (s *substrate) Get(ctx context.Context, name string) (*ateapipb.Actor, erro
 	return s.control.GetActor(ctx, &ateapipb.GetActorRequest{Actor: s.ref(name)})
 }
 
-func (s *substrate) Create(ctx context.Context, name, template string) error {
-	_, err := s.control.CreateActor(ctx, &ateapipb.CreateActorRequest{Actor: &ateapipb.Actor{
+func (s *substrate) Create(ctx context.Context, name, template, tag string) error {
+	a := &ateapipb.Actor{
 		Metadata:      &ateapipb.ResourceMetadata{Atespace: s.atespace, Name: name},
 		ActorTemplate: s.ref(template),
+	}
+	if tag != "" {
+		a.SourceTag = s.ref(tag)
+	}
+	_, err := s.control.CreateActor(ctx, &ateapipb.CreateActorRequest{Actor: a})
+	return err
+}
+
+func (s *substrate) Tags(ctx context.Context) ([]*ateapipb.Tag, error) {
+	return all(func(o *ateapipb.ListOptions) ([]*ateapipb.Tag, string, error) {
+		r, err := s.control.ListTags(ctx, &ateapipb.ListTagsRequest{Atespace: s.atespace, Options: o})
+		return r.GetTags(), r.GetNextPageToken(), err
+	})
+}
+
+// CreateTag returns once the tag has its own copy of the actor's snapshot.
+func (s *substrate) CreateTag(ctx context.Context, actor, tag string) error {
+	_, err := s.control.CreateTag(ctx, &ateapipb.CreateTagRequest{Tag: &ateapipb.Tag{
+		Metadata:    &ateapipb.ResourceMetadata{Atespace: s.atespace, Name: tag},
+		Scope:       ateapipb.TagScope_TAG_SCOPE_ATESPACE,
+		SourceActor: s.ref(actor),
 	}})
+	return err
+}
+
+func (s *substrate) DeleteTag(ctx context.Context, tag string) error {
+	_, err := s.control.DeleteTag(ctx, &ateapipb.DeleteTagRequest{Tag: s.ref(tag)})
 	return err
 }
 

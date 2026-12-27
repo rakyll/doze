@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="8 8 240 240" role="img" aria-label="A sleeping dormouse">
+  <!-- body -->
+  <ellipse cx="142" cy="158" rx="88" ry="70" fill="#d98e56"/>
+  <!-- ears -->
+  <circle cx="50" cy="106" r="27" fill="#d98e56"/>
+  <circle cx="50" cy="106" r="17" fill="#f6b9a8"/>
+  <circle cx="122" cy="98" r="30" fill="#c97d47"/>
+  <circle cx="122" cy="98" r="19" fill="#f6b9a8"/>
+  <!-- head, narrowing to a pointed snout -->
+  <path d="M84 104c36 0 60 22 60 52 0 32-34 50-72 50-34 0-52-14-52-38 0-34 28-64 64-64z" fill="#e8a56d"/>
+  <path d="M60 158c22 0 42 10 42 26 0 14-16 22-36 22-28 0-46-12-46-30 0-12 18-18 40-18z" fill="#fff0dc"/>
+  <!-- bushy tail, curled around the front -->
+  <path d="M226 150c18 50-20 88-84 88-36 0-66-6-84-16-14-8-10-26 8-26 26 0 40 6 72 4 40-2 62-20 88-50z" fill="#a8623a"/>
+  <path d="M58 222c-14-8-10-26 8-26 10 0 18 1 26 2-8 8-8 22 0 33-13-2-25-5-34-9z" fill="#fff0dc"/>
+  <!-- closed eyes -->
+  <g fill="none" stroke="#4a2c1d" stroke-width="6" stroke-linecap="round">
+    <path d="M34 148q8 10 17 1"/>
+    <path d="M84 148q10 11 20 0"/>
+  </g>
+  <!-- cheek, nose, mouth, whiskers -->
+  <circle cx="112" cy="168" r="10" fill="#f39b8b" opacity=".75"/>
+  <ellipse cx="54" cy="166" rx="9" ry="7" fill="#ee7f86"/>
+  <path d="M43 178q6 7 11 0q6 7 12 0" fill="none" stroke="#4a2c1d" stroke-width="4.5" stroke-linecap="round"/>
+  <g fill="none" stroke="#4a2c1d" stroke-width="3" stroke-linecap="round">
+    <path d="M84 174l34 -2M83 182l32 6M28 172l-15 -4M28 180l-14 4"/>
+  </g>
+  <!-- zzz -->
+  <g fill="none" stroke="#7c8cf0" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M166 54h18l-18 20h18" stroke-width="7"/>
+    <path d="M202 18h26l-26 30h26" stroke-width="9"/>
+  </g>
+</svg>

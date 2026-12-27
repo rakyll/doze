@@ -18,17 +18,24 @@ const usage = `Start, suspend, resume and delete actors on Agent Substrate.
 
   doze create <image> [--cpu 1] [--memory 1Gi] [--name web] [-n 3]
                      [--keep memory|files|volumes] [-- command...]
+  doze create --from <tag> [--name web] [-n 3]
   doze ls
   doze logs    <name> [-f] [--tail 20]
   doze exec    <name> [-- command...]
   doze suspend <name>...
   doze resume  <name>... [--revert]
+  doze revert  <name>... [--yes]
   doze delete  <name>... [--yes]
+  doze tag     <name> <tag>     save a suspended actor as a tag
+  doze tag                      list tags
+  doze tag     -d <tag>...      delete tags
 
 An actor runs its image's own program, or the command after --. Images that
 only start a shell, such as alpine or golang, sit idle.
-With no command, exec opens a shell. suspend, resume and delete accept
+With no command, exec opens a shell. suspend, resume, revert and delete accept
 patterns, such as 'web-*' (quote them).
+revert rolls actors back to their last snapshot, losing later changes, and
+leaves them suspended.
 
 Every command also takes:
   -a, --atespace <name>   where the actors live (default "default")
@@ -63,7 +70,7 @@ func run(ctx context.Context, args []string) error {
 	fs.StringVarP(&atespace, "atespace", "a", atespace, "atespace the actors live in")
 	fs.StringVar(&kubeContext, "context", "", "Kubernetes context (default: the current one)")
 	var spec createSpec
-	var revert, yes, follow bool
+	var revert, yes, follow, deleteTag bool
 	var tail int
 	switch cmd {
 	case "create":
@@ -71,6 +78,7 @@ func run(ctx context.Context, args []string) error {
 		fs.StringVar(&spec.memory, "memory", "1Gi", "memory limit, such as 512Mi or 4Gi")
 		fs.StringVar(&spec.keep, "keep", "memory", "what survives a suspend: memory (files and running processes), files, or volumes (/workspace only)")
 		fs.StringVar(&spec.name, "name", "", "actor name (default: from the image)")
+		fs.StringVar(&spec.from, "from", "", "start from a tag instead of an image, with its settings")
 		fs.IntVarP(&spec.count, "count", "n", 1, "how many to create")
 	case "ls":
 	case "logs":
@@ -81,8 +89,10 @@ func run(ctx context.Context, args []string) error {
 	case "suspend":
 	case "resume":
 		fs.BoolVar(&revert, "revert", false, "roll crashed actors back to their last snapshot, losing later changes")
-	case "delete":
-		fs.BoolVarP(&yes, "yes", "y", false, "don't ask before deleting what a pattern matched")
+	case "revert", "delete":
+		fs.BoolVarP(&yes, "yes", "y", false, "don't ask before changing what a pattern matched")
+	case "tag":
+		fs.BoolVarP(&deleteTag, "delete", "d", false, "delete tags")
 	default:
 		return fmt.Errorf("unknown command %q; run doze help", cmd)
 	}
@@ -100,17 +110,27 @@ func run(ctx context.Context, args []string) error {
 		return err
 	}
 	switch {
+	case cmd == "create" && spec.from != "":
+		if len(rest) > 0 || len(spec.command) > 0 || fs.Changed("cpu") || fs.Changed("memory") || fs.Changed("keep") {
+			return errors.New("--from takes the image, command, CPU, memory and --keep from the tag, so they can't be set")
+		}
+	case cmd == "tag" && deleteTag && len(rest) == 0:
+		return errors.New("tag -d needs at least one tag")
+	case cmd == "tag" && !deleteTag && len(rest) != 0 && len(rest) != 2:
+		return errors.New("tag takes an actor and a tag name, for example: doze tag dev v1")
 	case cmd == "create" && len(rest) != 1:
 		return errors.New("create takes one image, for example: doze create golang:1.27 --cpu 2 --memory 4Gi")
 	case cmd == "ls" && len(rest) != 0:
 		return errors.New("ls takes no arguments")
 	case cmd == "logs" && len(rest) != 1:
 		return errors.New("logs takes one actor name")
-	case cmd != "create" && cmd != "ls" && len(rest) == 0:
+	case cmd != "create" && cmd != "ls" && cmd != "tag" && len(rest) == 0:
 		return fmt.Errorf("%s needs at least one actor name", cmd)
 	}
 	if cmd == "create" {
-		spec.image = rest[0]
+		if spec.from == "" {
+			spec.image = rest[0]
+		}
 		if err := spec.validate(); err != nil {
 			return err
 		}
@@ -145,6 +165,16 @@ func run(ctx context.Context, args []string) error {
 		return c.suspend(ctx, rest)
 	case "resume":
 		return c.resume(ctx, rest, revert)
+	case "revert":
+		return c.revert(ctx, rest, yes, confirm(ctx, kubeContext))
+	case "tag":
+		switch {
+		case deleteTag:
+			return c.deleteTags(ctx, rest)
+		case len(rest) == 0:
+			return c.listTags(ctx)
+		}
+		return c.tag(ctx, rest[0], rest[1])
 	default:
 		return c.delete(ctx, rest, yes, confirm(ctx, kubeContext))
 	}
@@ -154,7 +184,7 @@ func run(ctx context.Context, args []string) error {
 func confirm(ctx context.Context, kubeContext string) func(string) (bool, error) {
 	return func(question string) (bool, error) {
 		if fi, err := os.Stdin.Stat(); err != nil || fi.Mode()&os.ModeCharDevice == 0 {
-			return false, errors.New("deleting by pattern needs --yes when there is no terminal to ask on")
+			return false, errors.New("using a pattern here needs --yes when there is no terminal to ask on")
 		}
 		if kubeContext == "" {
 			out, err := kubectlOutput(ctx, "", "config", "current-context")

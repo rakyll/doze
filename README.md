@@ -1,6 +1,6 @@
 <div align="center">
 
-# doze
+<h1><img src="docs/doze.svg" alt="A sleeping dormouse, the doze mascot" width="96" align="absmiddle" /> doze</h1>
 
 **Suspend and resume remote actors from your terminal.**
 
@@ -12,7 +12,7 @@ Give `doze` a container image and it runs it as an actor. Suspend the actor when
 
 ## Quick start
 
-You'll need Go and a Kubernetes cluster with Agent Substrate installed and `kubectl` pointed at it.
+You'll need an Agent Substrate cluster that `kubectl` can reach.
 
 ```bash
 go install github.com/rakyll/doze@latest
@@ -37,7 +37,12 @@ doze logs web-1 -f                     # follow an actor's output
 doze exec web-1                        # open a shell (gVisor workers only)
 doze exec web-1 -- ls /workspace       # or run one command
 doze suspend 'web-*'                   # suspend everything that matches
-doze resume web-1 --revert             # roll a crashed actor back to its last snapshot
+doze resume web-1 --revert             # roll a crashed actor back to its last snapshot and resume it
+doze revert web-1                      # roll back to the last snapshot and stay suspended
+doze tag web-1 v1                      # save a suspended actor as a tag
+doze create --from v1 -n 3             # create v1-1, v1-2 and v1-3 from it
+doze tag                               # list tags
+doze tag -d v1                         # delete a tag
 doze delete 'web-*'                    # delete, after asking
 ```
 

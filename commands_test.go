@@ -24,6 +24,9 @@ type fake struct {
 	full   bool // no worker has room
 	pods   []string
 	exited bool // programs have exited, unnoticed
+	tags   []*ateapipb.Tag
+	from   map[string]string // the tag each actor was created from
+	own    map[string]bool   // actors with a snapshot of their own
 }
 
 func (f *fake) set(name string, s ateapipb.ActorState) error {
@@ -35,7 +38,10 @@ func (f *fake) set(name string, s ateapipb.ActorState) error {
 func (f *fake) EnsureTemplate(context.Context, createSpec) (string, bool, error) {
 	return "tmpl", false, nil
 }
-func (f *fake) Templates(context.Context) ([]*ateapipb.ActorTemplate, error) { return nil, nil }
+func (f *fake) Templates(context.Context) ([]*ateapipb.ActorTemplate, error) {
+	return []*ateapipb.ActorTemplate{{Metadata: &ateapipb.ResourceMetadata{Name: "tagged", Uid: "tmpl-uid"},
+		Resources: &ateapipb.ResourceRequirements{Limits: &ateapipb.Resources{CpuMillicores: 2000, MemoryBytes: 1 << 30}}}}, nil
+}
 func (f *fake) Workers(context.Context) (out []*ateapipb.Worker, _ error) {
 	for _, p := range append([]string{"w"}, f.pods...)[min(1, len(f.pods)):] {
 		out = append(out, &ateapipb.Worker{WorkerPod: p, Status: &ateapipb.WorkerStatus{Capacity: &ateapipb.WorkerResources{CpuMillicores: 4000, MemoryBytes: 8 << 30}}})
@@ -47,7 +53,14 @@ func actor(name string, s ateapipb.ActorState) *ateapipb.Actor {
 }
 func (f *fake) Actors(context.Context) (out []*ateapipb.Actor, _ error) {
 	for n, s := range f.actors {
-		out = append(out, actor(n, s))
+		a := actor(n, s)
+		if tag := f.from[n]; tag != "" {
+			a.SourceTag = &ateapipb.ObjectRef{Name: tag}
+		}
+		if f.own[n] {
+			a.Status.Snapshots = []*ateapipb.Snapshot{{Owner: ateapipb.SnapshotOwner_SNAPSHOT_OWNER_ACTOR, DurableSnapshot: completed}}
+		}
+		out = append(out, a)
 	}
 	return out, nil
 }
@@ -56,7 +69,19 @@ func (f *fake) Get(_ context.Context, name string) (*ateapipb.Actor, error) {
 	defer f.mu.Unlock()
 	return actor(name, f.actors[name]), nil
 }
-func (f *fake) Create(_ context.Context, name, _ string) error { return f.set(name, suspended) }
+func (f *fake) Create(_ context.Context, name, tmpl, tag string) error {
+	if tag != "" && tmpl != "tagged" {
+		return errors.New("wrong template for the tag")
+	}
+	f.set(name, suspended)
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.from == nil {
+		f.from = map[string]string{}
+	}
+	f.from[name] = tag
+	return nil
+}
 func (f *fake) Resume(_ context.Context, name string) error {
 	if f.full {
 		return errors.New("no capacity")
