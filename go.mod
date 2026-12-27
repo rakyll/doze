@@ -1,4 +1,4 @@
-module doze
+module github.com/rakyll/doze
 
 go 1.27.1
 
