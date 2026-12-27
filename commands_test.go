@@ -1,0 +1,199 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"reflect"
+	"strings"
+	"sync"
+	"testing"
+
+	ateapipb "go.ate.dev/substrate/api/ateapi/v1"
+)
+
+const (
+	running   = ateapipb.ActorState_ACTOR_STATE_RUNNING
+	suspended = ateapipb.ActorState_ACTOR_STATE_SUSPENDED
+	crashed   = ateapipb.ActorState_ACTOR_STATE_CRASHED
+)
+
+type fake struct {
+	mu     sync.Mutex
+	actors map[string]ateapipb.ActorState
+	full   bool // no worker has room
+	pods   []string
+	exited bool // programs have exited, unnoticed
+}
+
+func (f *fake) set(name string, s ateapipb.ActorState) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.actors[name] = s
+	return nil
+}
+func (f *fake) EnsureTemplate(context.Context, createSpec) (string, bool, error) {
+	return "tmpl", false, nil
+}
+func (f *fake) Templates(context.Context) ([]*ateapipb.ActorTemplate, error) { return nil, nil }
+func (f *fake) Workers(context.Context) (out []*ateapipb.Worker, _ error) {
+	for _, p := range append([]string{"w"}, f.pods...)[min(1, len(f.pods)):] {
+		out = append(out, &ateapipb.Worker{WorkerPod: p, Status: &ateapipb.WorkerStatus{Capacity: &ateapipb.WorkerResources{CpuMillicores: 4000, MemoryBytes: 8 << 30}}})
+	}
+	return out, nil
+}
+func actor(name string, s ateapipb.ActorState) *ateapipb.Actor {
+	return &ateapipb.Actor{Metadata: &ateapipb.ResourceMetadata{Name: name, Uid: "uid-" + name}, Status: &ateapipb.ActorStatus{State: s}}
+}
+func (f *fake) Actors(context.Context) (out []*ateapipb.Actor, _ error) {
+	for n, s := range f.actors {
+		out = append(out, actor(n, s))
+	}
+	return out, nil
+}
+func (f *fake) Get(_ context.Context, name string) (*ateapipb.Actor, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return actor(name, f.actors[name]), nil
+}
+func (f *fake) Create(_ context.Context, name, _ string) error { return f.set(name, suspended) }
+func (f *fake) Resume(_ context.Context, name string) error {
+	if f.full {
+		return errors.New("no capacity")
+	}
+	return f.set(name, running)
+}
+func (f *fake) Suspend(_ context.Context, name string) error {
+	if f.exited {
+		f.set(name, crashed)
+		return errors.New("checkpoint failed")
+	}
+	return f.set(name, suspended)
+}
+func (f *fake) Revert(_ context.Context, name string) error { return f.set(name, suspended) }
+func (f *fake) Delete(_ context.Context, name string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	delete(f.actors, name)
+	return nil
+}
+
+func setup(actors map[string]ateapipb.ActorState) (*commands, *fake, *bytes.Buffer) {
+	f, out := &fake{actors: actors}, &bytes.Buffer{}
+	return &commands{api: f, atespace: "t", out: out, errOut: out}, f, out
+}
+
+func TestNames(t *testing.T) {
+	for _, tc := range []struct {
+		s    createSpec
+		want string
+	}{
+		{createSpec{image: "golang:1.27", count: 2}, "golang-1 golang-3"},
+		{createSpec{image: "localhost:5001/me/My_App@sha256:ab", count: 1}, "my-app-1"},
+		{createSpec{image: "x", name: "web", count: 1}, "web"},
+		{createSpec{image: "x", name: "web", count: 2}, "web-1 web-2"},
+	} {
+		if got := strings.Join(tc.s.names(map[string]bool{"golang-2": true}), " "); got != tc.want {
+			t.Errorf("%+v: %s", tc.s, got)
+		}
+	}
+}
+
+func TestValidate(t *testing.T) {
+	ok := createSpec{image: "x", cpu: "500m", memory: "512Mi", keep: "files", count: 1}
+	if err := ok.validate(); err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range []func(*createSpec){func(s *createSpec) { s.cpu = "lots" }, func(s *createSpec) { s.memory = "0" }, func(s *createSpec) { s.count = 0 }, func(s *createSpec) { s.keep = "all" }, func(s *createSpec) { s.name = "Bad_Name" }} {
+		s := ok
+		f(&s)
+		if s.validate() == nil {
+			t.Errorf("accepted %+v", s)
+		}
+	}
+}
+
+func TestCreateReportsActorsThatDidNotStart(t *testing.T) {
+	c, f, out := setup(map[string]ateapipb.ActorState{})
+	f.full = true
+	err := c.create(t.Context(), createSpec{image: "x", cpu: "1", memory: "1Gi", count: 2})
+	if err == nil || !strings.Contains(out.String(), "x-1  was created but is not running") {
+		t.Fatal(err, out)
+	}
+}
+
+func TestUnknownNameChangesNothing(t *testing.T) {
+	c, f, _ := setup(map[string]ateapipb.ActorState{"a": running})
+	if c.delete(t.Context(), []string{"a", "typo"}, true, nil) == nil || len(f.actors) != 1 {
+		t.Fatal("deleted despite a name that matches nothing")
+	}
+}
+
+func TestDeletePatternAsks(t *testing.T) {
+	c, f, _ := setup(map[string]ateapipb.ActorState{"web-1": running, "web-2": suspended, "db": running})
+	answer := false
+	ask := func(string) (bool, error) { return answer, nil }
+	if c.delete(t.Context(), []string{"web-*"}, false, ask) == nil || len(f.actors) != 3 {
+		t.Fatal("deleted after no")
+	}
+	answer = true
+	if err := c.delete(t.Context(), []string{"web-*"}, false, ask); err != nil {
+		t.Fatal(err)
+	}
+	if want := map[string]ateapipb.ActorState{"db": running}; !reflect.DeepEqual(f.actors, want) {
+		t.Fatal(f.actors)
+	}
+}
+
+func TestResumeCrashedNeedsRevert(t *testing.T) {
+	c, f, out := setup(map[string]ateapipb.ActorState{"a": crashed})
+	if c.resume(t.Context(), []string{"a"}, false) == nil || f.actors["a"] != crashed || !strings.Contains(out.String(), "--revert") {
+		t.Fatal(out)
+	}
+	if err := c.resume(t.Context(), []string{"a"}, true); err != nil || f.actors["a"] != running {
+		t.Fatal(err)
+	}
+}
+
+func TestTooLargeCreatesNothing(t *testing.T) {
+	c, f, _ := setup(map[string]ateapipb.ActorState{})
+	err := c.create(t.Context(), createSpec{image: "x", cpu: "64", memory: "1Gi", count: 1})
+	if err == nil || !strings.Contains(err.Error(), "largest has 4 CPU and 8Gi") || len(f.actors) != 0 {
+		t.Fatal(err)
+	}
+}
+
+func TestWarmUpActorsAreLeftAlone(t *testing.T) {
+	c, f, _ := setup(map[string]ateapipb.ActorState{"9ab174c5-a86d-4e14-9c30-505f361237a5": suspended, "a": running})
+	if err := c.delete(t.Context(), []string{"*"}, true, nil); err != nil || len(f.actors) != 1 {
+		t.Fatal(err, f.actors)
+	}
+}
+
+func TestSuspendExplainsExitedPrograms(t *testing.T) {
+	c, f, out := setup(map[string]ateapipb.ActorState{"a": running})
+	f.exited = true
+	if c.suspend(t.Context(), []string{"a"}) == nil || !strings.Contains(out.String(), "already exited") {
+		t.Fatal(out)
+	}
+}
+
+func TestOnlyShell(t *testing.T) {
+	for argv, want := range map[string]bool{"/bin/sh": true, "docker-entrypoint.sh node": true, "bash": true, "": false,
+		"/docker-entrypoint.sh nginx -g daemon off;": false, "python app.py": false} {
+		if onlyShell(strings.Fields(argv)) != want {
+			t.Errorf("%q", argv)
+		}
+	}
+}
+
+func TestTemplatesAreSharedOnlyWhenEqual(t *testing.T) {
+	base := createSpec{cpu: "1", memory: "1Gi", keep: "memory"}
+	same, other := base, base
+	same.cpu, same.name = "1000m", "ignored"
+	other.command = []string{"sleep", "1"}
+	id := func(s createSpec) string { return template("t", "img", s).GetMetadata().GetName() }
+	if id(base) != id(same) || id(base) == id(other) {
+		t.Fatal(id(base), id(same), id(other))
+	}
+}

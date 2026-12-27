@@ -1,0 +1,168 @@
+// Command doze creates, suspends, resumes and deletes Agent Substrate actors.
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"os/signal"
+	"strings"
+	"syscall"
+
+	flag "github.com/spf13/pflag"
+	ateapipb "go.ate.dev/substrate/api/ateapi/v1"
+)
+
+const usage = `Start, suspend, resume and delete actors on Agent Substrate.
+
+  doze create <image> [--cpu 1] [--memory 1Gi] [--name web] [-n 3]
+                     [--keep memory|files|volumes] [-- command...]
+  doze ls
+  doze logs    <name> [-f] [--tail 20]
+  doze exec    <name> [command...]
+  doze suspend <name>...
+  doze resume  <name>... [--revert]
+  doze delete  <name>... [--yes]
+
+An actor runs its image's own program, or the command after --. Images that
+only start a shell, such as alpine or golang, sit idle.
+With no command, exec opens a shell. suspend, resume and delete accept
+patterns, such as 'web-*' (quote them).
+
+Every command also takes:
+  -a, --atespace <name>   where the actors live (default "default")
+      --context <name>    Kubernetes context (default: the current one)
+With exec, put these before the actor's name.
+`
+
+func main() {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	if err := run(ctx, os.Args[1:]); err != nil {
+		var code exitCode
+		if errors.As(err, &code) {
+			os.Exit(int(code))
+		}
+		fmt.Fprintln(os.Stderr, "doze:", err)
+		os.Exit(1)
+	}
+}
+
+func run(ctx context.Context, args []string) error {
+	if len(args) == 0 || args[0] == "help" || args[0] == "-h" || args[0] == "--help" {
+		fmt.Print(usage)
+		return nil
+	}
+	cmd := args[0]
+	atespace, kubeContext := "default", ""
+	fs := flag.NewFlagSet("doze "+cmd, flag.ContinueOnError)
+	fs.StringVarP(&atespace, "atespace", "a", atespace, "atespace the actors live in")
+	fs.StringVar(&kubeContext, "context", "", "Kubernetes context (default: the current one)")
+	var spec createSpec
+	var revert, yes, follow bool
+	var tail int
+	switch cmd {
+	case "create":
+		fs.StringVar(&spec.cpu, "cpu", "1", "CPU limit, such as 500m or 2")
+		fs.StringVar(&spec.memory, "memory", "1Gi", "memory limit, such as 512Mi or 4Gi")
+		fs.StringVar(&spec.keep, "keep", "memory", "what survives a suspend: memory (files and running processes), files, or volumes (/workspace only)")
+		fs.StringVar(&spec.name, "name", "", "actor name (default: from the image)")
+		fs.IntVarP(&spec.count, "count", "n", 1, "how many to create")
+	case "ls":
+	case "logs":
+		fs.BoolVarP(&follow, "follow", "f", false, "keep printing new output, through suspends and moves")
+		fs.IntVar(&tail, "tail", -1, "only the last lines so far (default: all)")
+	case "exec":
+		fs.SetInterspersed(false) // flags after the name belong to the command
+	case "suspend":
+	case "resume":
+		fs.BoolVar(&revert, "revert", false, "roll crashed actors back to their last snapshot, losing later changes")
+	case "delete":
+		fs.BoolVarP(&yes, "yes", "y", false, "don't ask before deleting what a pattern matched")
+	default:
+		return fmt.Errorf("unknown command %q; run doze help", cmd)
+	}
+	if err := fs.Parse(args[1:]); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return nil
+		}
+		return err
+	}
+	rest := fs.Args()
+	if i := fs.ArgsLenAtDash(); cmd == "create" && i >= 0 {
+		rest, spec.command = rest[:i], rest[i:]
+	}
+	if err := validName("atespace", atespace); err != nil {
+		return err
+	}
+	switch {
+	case cmd == "create" && len(rest) != 1:
+		return errors.New("create takes one image, for example: doze create golang:1.27 --cpu 2 --memory 4Gi")
+	case cmd == "ls" && len(rest) != 0:
+		return errors.New("ls takes no arguments")
+	case cmd == "logs" && len(rest) != 1:
+		return errors.New("logs takes one actor name")
+	case cmd != "create" && cmd != "ls" && len(rest) == 0:
+		return fmt.Errorf("%s needs at least one actor name", cmd)
+	}
+	if cmd == "create" {
+		spec.image = rest[0]
+		if err := spec.validate(); err != nil {
+			return err
+		}
+	}
+
+	// Canceling this on the way out also ends the port-forward.
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	conn, err := connect(ctx, kubeContext)
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+	c := &commands{
+		api:      &substrate{control: ateapipb.NewControlClient(conn), atespace: atespace},
+		atespace: atespace, out: os.Stdout, errOut: os.Stderr, podLogs: kubectlLogs(kubeContext),
+	}
+	switch cmd {
+	case "create":
+		return c.create(ctx, spec)
+	case "ls":
+		return c.ls(ctx)
+	case "logs":
+		return c.logs(ctx, rest[0], follow, tail)
+	case "exec":
+		command := rest[1:]
+		if len(command) > 0 && command[0] == "--" {
+			command = command[1:]
+		}
+		return c.exec(ctx, kubeContext, rest[0], command)
+	case "suspend":
+		return c.suspend(ctx, rest)
+	case "resume":
+		return c.resume(ctx, rest, revert)
+	default:
+		return c.delete(ctx, rest, yes, confirm(ctx, kubeContext))
+	}
+}
+
+// confirm asks on the terminal, and refuses when there is nobody to ask.
+func confirm(ctx context.Context, kubeContext string) func(string) (bool, error) {
+	return func(question string) (bool, error) {
+		if fi, err := os.Stdin.Stat(); err != nil || fi.Mode()&os.ModeCharDevice == 0 {
+			return false, errors.New("deleting by pattern needs --yes when there is no terminal to ask on")
+		}
+		if kubeContext == "" {
+			out, err := kubectlOutput(ctx, "", "config", "current-context")
+			if err != nil {
+				return false, err
+			}
+			kubeContext = strings.TrimSpace(string(out))
+		}
+		fmt.Fprintf(os.Stderr, "%s on %s? [y/N] ", question, kubeContext)
+		var answer string
+		fmt.Scanln(&answer)
+		return answer == "y" || answer == "yes", nil
+	}
+}
