@@ -46,7 +46,7 @@ doze revert web-1                      # roll back to the last snapshot and stay
 doze tag web-1 v1                      # save a suspended actor as a tag
 doze create --from v1 -n 3             # create v1-1, v1-2 and v1-3 from it
 doze tag                               # list tags
-doze tag -d v1                         # delete a tag
+doze tag delete v1                     # delete a tag
 doze delete 'web-*'                    # delete, after asking
 ```
 

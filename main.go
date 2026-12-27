@@ -27,7 +27,7 @@ const usage = `Create, suspend, resume and delete actors on Agent Substrate.
   doze delete  <name>... [--yes]
   doze tag     <name> <tag>     save a suspended actor as a tag
   doze tag                      list tags
-  doze tag     -d <tag>...      delete tags
+  doze tag     delete <tag>...  delete tags
   doze local   start|status|stop|delete   run a cluster on this computer
 
 create leaves actors suspended; resume starts them. An actor runs its image's
@@ -117,7 +117,6 @@ func run(ctx context.Context, args []string) error {
 	case "revert", "delete":
 		fs.BoolVarP(&yes, "yes", "y", false, "don't ask before changing what a pattern matched")
 	case "tag":
-		fs.BoolVarP(&deleteTag, "delete", "d", false, "delete tags")
 	default:
 		return fmt.Errorf("unknown command %q; run doze help", cmd)
 	}
@@ -135,6 +134,9 @@ func run(ctx context.Context, args []string) error {
 		}
 		return err
 	}
+	if cmd == "tag" && len(rest) > 0 && rest[0] == "delete" {
+		deleteTag, rest = true, rest[1:]
+	}
 	if env, err = parseEnv(env); err != nil {
 		return err
 	}
@@ -150,7 +152,7 @@ func run(ctx context.Context, args []string) error {
 			return errors.New("--from takes the image, command, CPU, memory and --keep from the tag, so they can't be set")
 		}
 	case cmd == "tag" && deleteTag && len(rest) == 0:
-		return errors.New("tag -d needs at least one tag")
+		return errors.New("tag delete needs at least one tag")
 	case cmd == "tag" && !deleteTag && len(rest) != 0 && len(rest) != 2:
 		return errors.New("tag takes an actor and a tag name, for example: doze tag dev v1")
 	case cmd == "create" && len(rest) != 1:
