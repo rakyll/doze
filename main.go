@@ -34,6 +34,9 @@ Every command also takes:
   -a, --atespace <name>   where the actors live (default "default")
       --context <name>    Kubernetes context (default: the current one)
 With exec, put these before the actor's name.
+
+Set SUBSTRATE_API to the control API's host:port to connect to it directly
+instead of through a kubectl port-forward. kubectl is still needed.
 `
 
 func main() {
@@ -116,7 +119,7 @@ func run(ctx context.Context, args []string) error {
 	// Canceling this on the way out also ends the port-forward.
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	conn, err := connect(ctx, kubeContext)
+	conn, err := connect(ctx, kubeContext, os.Getenv("SUBSTRATE_API"))
 	if err != nil {
 		return err
 	}

@@ -42,4 +42,10 @@ doze delete 'web-*'                    # delete, after asking
 
 By default, a suspend saves memory and files. Use `doze create --keep files` to save only files, or `--keep volumes` to save only `/workspace`.
 
+`doze` reaches the control plane through a `kubectl` port-forward. To connect directly, set its address (`kubectl` is still used to sign in):
+
+```bash
+export SUBSTRATE_API=substrate.example.com:443
+```
+
 Run `doze help` for all the flags.
