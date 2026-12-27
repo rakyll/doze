@@ -197,14 +197,11 @@ func TestVercel(t *testing.T) {
 	f.Sandboxes["other"] = &providertest.Sandbox{State: "running"}
 	f.Sandboxes["doze-u--web-1"] = &providertest.Sandbox{State: "running"}
 	s := providertest.Spec("app:1", "a")
-	if err := c.Create(t.Context(), s); err == nil || !strings.Contains(err.Error(), "needs --keep files") {
-		t.Fatal(err)
-	}
-	s.Keep = "files"
-	providertest.CheckRefusals(t, c, s, func(s *provider.Spec) { s.Memory = "3Gi" }, func(s *provider.Spec) { s.CPU = "3" }, func(s *provider.Spec) { s.CPU = "500m" },
+	s.CPU = "3"
+	providertest.CheckRefusals(t, c, s, func(s *provider.Spec) { s.Keep = "memory" },
 		func(s *provider.Spec) { s.Image = "ghcr.io/x/y" })
 	s.Command = []string{"echo", "it's $HOME"}
-	if err := c.Create(t.Context(), s); err != nil {
+	if err := c.Create(t.Context(), s); err != nil || !strings.Contains(out.String(), "saves files but not running processes") || !strings.Contains(out.String(), "gets 4 CPU and 8Gi") {
 		t.Fatal(err, out)
 	}
 	sb := f.Sandboxes["doze-t--a"]
@@ -231,4 +228,8 @@ func TestVercel(t *testing.T) {
 	}
 	s.Command = nil
 	providertest.CheckLifecycle(t, c, f, out, s, 2)
+}
+
+func TestSize(t *testing.T) {
+	providertest.CheckSizes(t, size, map[string]string{"1 1Gi": "1 1Gi", "500m 1Gi": "1 2Gi", "1 2Gi": "1 2Gi", "1 3Gi": "2 4Gi", "3 1Gi": "4 8Gi", "2 5Gi": "4 8Gi"})
 }

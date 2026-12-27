@@ -303,8 +303,8 @@ func TestE2BBuilds(t *testing.T) {
 	if b := f.builds[1]; b.StartCmd != "" || !strings.Contains(fmt.Sprint(b.Steps), "{USER [app]}") || !strings.Contains(out.String(), "only starts a shell") {
 		t.Fatalf("%+v %s", b, out)
 	}
-	for _, change := range []func(*provider.Spec){func(s *provider.Spec) { s.CPU = "500m" }, func(s *provider.Spec) { s.Memory = "64Mi" },
-		func(s *provider.Spec) { s.Keep = "files" }, func(s *provider.Spec) { s.From = "v1" }} {
+	for _, change := range []func(*provider.Spec){
+		func(s *provider.Spec) { s.Keep = "rootfs" }, func(s *provider.Spec) { s.From = "v1" }} {
 		s := providertest.Spec(image, "b")
 		change(&s)
 		if err := c.Create(t.Context(), s); err == nil || !strings.HasPrefix(err.Error(), "E2B ") {
@@ -351,4 +351,8 @@ func TestE2BExec(t *testing.T) {
 	if _, err := run(nil, nil, "sh", "-c", "kill -9 $$"); !errors.As(err, &code) || code != 137 {
 		t.Fatal(err)
 	}
+}
+
+func TestSize(t *testing.T) {
+	providertest.CheckSizes(t, size, map[string]string{"1 1Gi": "1 1Gi", "500m 64Mi": "1 128Mi", "1001m 1000M": "2 954Mi"})
 }

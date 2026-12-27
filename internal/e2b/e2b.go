@@ -149,16 +149,15 @@ type build struct {
 	ReadyCmd  string `json:"readyCmd,omitempty"`
 }
 
+// size rounds up to what can be asked for. E2B has whole CPUs and mebibytes.
+func size(cpu, mem int64) (int64, int64) {
+	return provider.RoundUp(cpu, 1000), max(provider.RoundUp(mem, 1<<20), 128<<20)
+}
+
 func (e *Provider) Prepare(ctx context.Context, s provider.Spec) (create func(context.Context, string) error, idle bool, err error) {
-	cpu, mem := s.Limits()
-	if err := s.OnlyKeeps("E2B", "memory"); err != nil {
+	cpu, mem, err := s.Fit(e.log, "E2B", "memory", size)
+	if err != nil {
 		return nil, false, err
-	}
-	switch {
-	case cpu%1000 != 0:
-		return nil, false, fmt.Errorf("E2B only has whole CPUs, so --cpu can't be %s", s.CPU)
-	case mem%(1<<20) != 0 || mem < 128<<20:
-		return nil, false, fmt.Errorf("E2B needs whole mebibytes of memory, at least 128Mi, so --memory can't be %s", s.Memory)
 	}
 	image, err := provider.Pin(ctx, s.Image)
 	if err != nil {

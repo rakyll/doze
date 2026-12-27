@@ -39,24 +39,22 @@ type api interface {
 	DeleteTag(ctx context.Context, tag string) error
 }
 
-// Provider runs actors on Agent Substrate. Commands and logs go through
+// Provider runs actors on Agent Substrate. Commands go through
 // Kubernetes, to the worker pods.
 type Provider struct {
 	api      api
 	atespace string
 	kube     *Kube
-	podLogs  podLogs
 }
 
 var _ interface {
 	provider.Provider
-	provider.Logger
 	provider.Reverter
 	provider.Tagger
 } = (*Provider)(nil)
 
 func New(control ateapipb.ControlClient, atespace string, k *Kube) *Provider {
-	return &Provider{api: &controlAPI{control: control, atespace: atespace}, atespace: atespace, kube: k, podLogs: k.logs}
+	return &Provider{api: &controlAPI{control: control, atespace: atespace}, atespace: atespace, kube: k}
 }
 
 func (p *Provider) Name() string { return "Agent Substrate" }
@@ -259,6 +257,8 @@ func (p *Provider) fromTag(ctx context.Context, name string) (*ateapipb.ActorTem
 	}
 	return nil, fmt.Errorf("the template that tag %s was made with is gone", name)
 }
+
+type Pod struct{ Namespace, Name string }
 
 func workerPod(a *ateapipb.Actor) (Pod, bool) {
 	w := a.GetStatus().GetWorkerAssignment()

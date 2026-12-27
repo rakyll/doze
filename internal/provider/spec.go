@@ -3,6 +3,7 @@ package provider
 import (
 	"cmp"
 	"fmt"
+	"io"
 	"path"
 	"regexp"
 	"slices"
@@ -12,10 +13,11 @@ import (
 )
 
 type Spec struct {
-	Image, Name, CPU, Memory, Keep string
-	Command                        []string
-	From                           string // a tag, instead of an image
-	Resume                         bool   // start right after creating
+	Image, Name, CPU, Memory string
+	Keep                     string // memory, rootfs or workspace, or "" for the most the provider can save
+	Command                  []string
+	From                     string // a tag, instead of an image
+	Resume                   bool   // start right after creating
 }
 
 func (s Spec) Limits() (cpuMilli, memBytes int64) {
@@ -51,8 +53,8 @@ func (s Spec) Validate() error {
 		return fmt.Errorf("--cpu %q is not a CPU amount; try 500m or 2", s.CPU)
 	case mem <= 0:
 		return fmt.Errorf("--memory %q is not a memory amount; try 512Mi or 4Gi", s.Memory)
-	case !slices.Contains([]string{"memory", "files", "volumes"}, s.Keep):
-		return fmt.Errorf("--keep %q must be memory, files or volumes", s.Keep)
+	case !slices.Contains([]string{"", "memory", "rootfs", "workspace"}, s.Keep):
+		return fmt.Errorf("--keep %q must be memory, rootfs or workspace", s.Keep)
 	case s.Name != "":
 		return ValidName("actor", s.Name)
 	}
@@ -78,15 +80,26 @@ func (s Spec) ActorName(taken map[string]bool) string {
 	}
 }
 
-// OnlyKeeps fails unless spec asks for what a provider can save.
-func (s Spec) OnlyKeeps(provider, keep string) error {
+// Fit adapts spec to a provider that always saves the same, keep, and only has
+// some sizes. round returns the nearest size that is no smaller. What people
+// didn't ask for is reported to log. It fails if they asked for something else.
+func (s Spec) Fit(log io.Writer, provider, keep string, round func(cpuMilli, memBytes int64) (int64, int64)) (cpuMilli, memBytes int64, err error) {
 	switch {
 	case s.From != "":
-		return fmt.Errorf("%s doesn't support create --from", provider)
-	case s.Keep == keep:
-		return nil
-	case keep == "files":
-		return fmt.Errorf("%s can't save running processes, only files, so it needs --keep files; the actor's program then starts over with every resume", provider)
+		return 0, 0, fmt.Errorf("%s doesn't support create --from", provider)
+	case s.Keep != "" && s.Keep != keep:
+		return 0, 0, fmt.Errorf("%s doesn't support --keep %s, only %s", provider, s.Keep, keep)
+	case s.Keep == "" && keep == "rootfs":
+		fmt.Fprintf(log, "%s saves files but not running processes, so the actor's program starts over with every resume.\n", provider)
 	}
-	return fmt.Errorf("%s doesn't support --keep %s, only %s", provider, s.Keep, keep)
+	cpu, mem := s.Limits()
+	cpuMilli, memBytes = round(cpu, mem)
+	if cpuMilli != cpu || memBytes != mem {
+		fmt.Fprintf(log, "%s has no size with %s CPU and %s of memory, so the actor gets %s CPU and %s.\n", provider,
+			FormatCPU(cpu), FormatMemory(mem), FormatCPU(cpuMilli), FormatMemory(memBytes))
+	}
+	return cpuMilli, memBytes, nil
 }
+
+// RoundUp returns the lowest multiple of step that is at least n.
+func RoundUp(n, step int64) int64 { return (n + step - 1) / step * step }

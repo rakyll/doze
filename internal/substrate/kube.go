@@ -62,7 +62,7 @@ func NewKube(kubeContext string) (*Kube, error) {
 	if err != nil {
 		return nil, fmt.Errorf("reading the kubeconfig: %w", err)
 	}
-	config.QPS, config.Burst = 50, 100 // logs asks about every worker at once
+	config.QPS, config.Burst = 50, 100
 	client, err := kubernetes.NewForConfig(config)
 	if err != nil {
 		return nil, err
@@ -117,19 +117,6 @@ func (k *Kube) container(ctx context.Context, p Pod) (string, error) {
 		return "", errors.New("the pod has no containers")
 	}
 	return got.Spec.Containers[0].Name, nil
-}
-
-func (k *Kube) logs(ctx context.Context, p Pod, since time.Time, follow bool) (io.ReadCloser, error) {
-	container, err := k.container(ctx, p)
-	if err == nil {
-		var in io.ReadCloser
-		in, err = k.Client.CoreV1().Pods(p.Namespace).GetLogs(p.Name, &corev1.PodLogOptions{
-			Container: container, Follow: follow, Timestamps: true, SinceTime: &metav1.Time{Time: since}}).Stream(ctx)
-		if err == nil {
-			return in, nil
-		}
-	}
-	return nil, fmt.Errorf("reading the log of worker %s: %w", p.Name, err)
 }
 
 // exec runs command in a pod until it ends or ctx is canceled. A command that

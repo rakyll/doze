@@ -34,7 +34,6 @@ doze create nginx --name web-1         # create an actor
 doze create alpine -- sleep 1000       # run your own command
 doze create nginx --resume             # create one and start it right away
 doze ls                                # list actors
-doze logs web-1 -f                     # follow an actor's output
 doze exec web-1                        # open a shell, resuming the actor if needed
 doze exec web-1 -- ls /workspace       # or run one command
 doze exec web-1 --env DEBUG=1 -- env   # with environment variables
@@ -65,7 +64,9 @@ Choose a provider with `DOZE_PROVIDER`, and give `doze` its credentials in the e
 | `modal` | `MODAL_TOKEN_ID`, `MODAL_TOKEN_SECRET` | files | after a day |
 | `vercel` | `VERCEL_TOKEN`, `VERCEL_TEAM_ID`, `VERCEL_PROJECT_ID` | files | after 45 minutes |
 
-`create`, `ls`, `exec`, `cp`, `suspend` and `delete` work with all of them. Logs, tags and `revert` need Agent Substrate.
+`create`, `ls`, `exec`, `cp`, `suspend` and `delete` work with all of them. Tags and `revert` need Agent Substrate.
+
+The same `create` works everywhere. If a provider doesn't have the CPU and memory you ask for, `doze` rounds them up to a size it has, and tells you. It also tells you if only files will be saved. An actor may be suspended at any time, so its program should keep what matters in files; `exec` wakes it up again.
 
 ### Agent Substrate
 
@@ -76,7 +77,7 @@ doze create golang:1.27 --name dev --resume
 doze exec dev -- go version
 ```
 
-- By default, a suspend saves memory and files. Use `doze create --keep files` to save only files, or `--keep volumes` to save only `/workspace`.
+- By default, a suspend saves memory and files. Use `doze create --keep rootfs` to save all files but not running processes, or `--keep workspace` to save only `/workspace`.
 - `exec` and `cp` need gVisor workers.
 - `doze` connects through a port-forward. To connect directly, set the control API's address:
 
@@ -97,7 +98,7 @@ doze exec dev -- go version
 
 - The first `create` from an image builds a template, which takes longer.
 - Private images aren't supported.
-- Actors need whole CPUs, and at least 128 MiB of memory.
+- Actors get whole CPUs, and at least 128 MiB of memory.
 - For a deployment of your own, also set `E2B_DOMAIN`.
 
 ### Tensorlake
@@ -113,7 +114,7 @@ doze exec dev -- go version
 
 - The first `create` from an image imports it, which takes longer.
 - Private images aren't supported.
-- Actors need 1 to 8 GiB of memory for each CPU.
+- Actors get 1 to 8 GiB of memory for each CPU.
 - `exec` passes output on line by line, as text, so prompts and binary output don't come through well.
 
 ### Modal
@@ -124,11 +125,11 @@ Create a token in your [Modal settings](https://modal.com/settings/tokens), then
 export DOZE_PROVIDER=modal
 export MODAL_TOKEN_ID=...
 export MODAL_TOKEN_SECRET=...
-doze create golang:1.27 --name dev --keep files --resume
+doze create golang:1.27 --name dev --resume
 doze exec dev -- go version
 ```
 
-- Modal can't save running processes, so `create` needs `--keep files`, and the actor's program starts over with every resume.
+- Modal can't save running processes, so the actor's program starts over with every resume.
 - Programs run as root, whatever the image says.
 - Private images aren't supported.
 - `doze` uses Modal's [persistent sandboxes](https://modal.com/docs/guide/sandbox-persistence), which Modal calls alpha.
@@ -142,12 +143,12 @@ export DOZE_PROVIDER=vercel
 export VERCEL_TOKEN=...
 export VERCEL_TEAM_ID=team_...
 export VERCEL_PROJECT_ID=prj_...
-doze create vercel/sandbox/node:24 --name dev --keep files --resume
+doze create vercel/sandbox/node:24 --name dev --resume
 doze exec dev -- node --version
 ```
 
 - Images must be in [Vercel's registry](https://vercel.com/docs/sandbox/concepts/images): one of Vercel's own, as above, or one you pushed there.
 - Vercel Sandbox doesn't run an image's own program, so pass one after `--`. Without one, the actor sits idle, which is fine for `exec`.
-- It can't save running processes, so `create` needs `--keep files`, and the program starts over with every resume.
-- Actors need 1 CPU or an even number, and get 2 GiB of memory for each.
+- It can't save running processes, so the program starts over with every resume.
+- Actors get 1 CPU or an even number, and 2 GiB of memory for each.
 - `exec` passes output on as text, so binary output doesn't come through well.

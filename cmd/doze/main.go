@@ -24,10 +24,9 @@ const usage = `Manage resumable sandboxes, called actors, on Agent Substrate, E2
 Tensorlake and Vercel Sandbox.
 
   doze create <image> [--cpu 1] [--memory 1Gi] [--name web]
-                     [--keep memory|files|volumes] [--resume] [-- command...]
+                     [--keep memory|rootfs|workspace] [--resume] [-- command...]
   doze create --from <tag> [--name web] [--resume]
   doze ls
-  doze logs    <name> [-f] [--tail 20]
   doze exec    <name> [--env NAME=value] [-- command...]
   doze cp      <path> <name>:<path>   copy a file or directory to an actor
   doze cp      <name>:<path> <path>   or from it
@@ -42,6 +41,9 @@ create leaves actors suspended, unless it has --resume. exec and cp resume a
 suspended actor first, and leave it running.
 An actor runs its image's own program, or the command after --. Images that only
 start a shell, such as alpine or golang, sit idle.
+--keep is what a suspend saves: memory (all files and running processes), rootfs
+(all files) or workspace (only /workspace). The default is the most the provider
+can save, and only Agent Substrate has a choice.
 With no command, exec opens a shell.
 cp follows the rules of cp -r: it copies into the destination if that is a
 directory, and otherwise to that name. dir/. copies what is in dir.
@@ -62,11 +64,12 @@ Actors run on Agent Substrate, unless DOZE_PROVIDER says otherwise:
   DOZE_PROVIDER=modal       Modal, with MODAL_TOKEN_ID and MODAL_TOKEN_SECRET
   DOZE_PROVIDER=vercel      Vercel Sandbox, with VERCEL_TOKEN, VERCEL_TEAM_ID and
                             VERCEL_PROJECT_ID; images must be in its registry
-E2B and Tensorlake only support --keep memory. Modal and Vercel Sandbox can't
-save running processes, so they need --keep files, and start the actor's program
-over with every resume. None of them has logs, tags or revert, and they suspend
-actors by themselves after a while: E2B after an hour, Modal after a day, Vercel
-Sandbox after 45 minutes, and Tensorlake when idle for as long as your plan says.
+E2B and Tensorlake always save memory and all files. Modal and Vercel Sandbox save
+all files, but start the actor's program over with every resume. All four round
+--cpu and --memory up to a size they have, and have no tags or revert. They also
+suspend actors by themselves after a while: E2B after an hour, Modal after a day,
+Vercel Sandbox after 45 minutes, and Tensorlake when idle for as long as your
+plan says.
 
 Set SUBSTRATE_ENDPOINT to the control API's host:port to connect to it directly
 instead of through a port-forward.
@@ -96,21 +99,17 @@ func run(ctx context.Context, args []string) error {
 	fs.StringVarP(&atespace, "atespace", "a", atespace, "atespace the actors live in")
 	fs.StringVar(&kubeContext, "context", "", "Kubernetes context (default: the current one)")
 	var spec provider.Spec
-	var yes, follow, deleteTag bool
-	var tail int
+	var yes, deleteTag bool
 	var env []string
 	switch cmd {
 	case "create":
 		fs.StringVar(&spec.CPU, "cpu", "1", "CPU limit, such as 500m or 2")
 		fs.StringVar(&spec.Memory, "memory", "1Gi", "memory limit, such as 512Mi or 4Gi")
-		fs.StringVar(&spec.Keep, "keep", "memory", "what survives a suspend: memory (files and running processes), files, or volumes (/workspace only)")
+		fs.StringVar(&spec.Keep, "keep", "", "what survives a suspend: memory (all files and running processes), rootfs (all files), or workspace (only /workspace) (default: the most the provider can save)")
 		fs.StringVar(&spec.Name, "name", "", "actor name (default: from the image)")
 		fs.StringVar(&spec.From, "from", "", "start from a tag instead of an image, with its settings")
 		fs.BoolVar(&spec.Resume, "resume", false, "resume the actor right after creating it")
 	case "ls", "cp":
-	case "logs":
-		fs.BoolVarP(&follow, "follow", "f", false, "keep printing new output, through suspends and moves")
-		fs.IntVar(&tail, "tail", -1, "only the last lines so far (default: all)")
 	case "exec":
 		fs.StringArrayVarP(&env, "env", "e", nil, "set a variable for the command, as NAME=value")
 	case "suspend":
@@ -165,8 +164,6 @@ func run(ctx context.Context, args []string) error {
 		return errors.New("create takes one image, for example: doze create golang:1.27 --cpu 2 --memory 4Gi")
 	case cmd == "ls" && len(rest) != 0:
 		return errors.New("ls takes no arguments")
-	case cmd == "logs" && len(rest) != 1:
-		return errors.New("logs takes one actor name")
 	case cmd != "create" && cmd != "ls" && cmd != "tag" && len(rest) == 0:
 		return fmt.Errorf("%s needs at least one actor name", cmd)
 	}
@@ -193,8 +190,6 @@ func run(ctx context.Context, args []string) error {
 		return c.Create(ctx, spec)
 	case "ls":
 		return c.Ls(ctx)
-	case "logs":
-		return c.Logs(ctx, rest[0], follow, tail)
 	case "exec":
 		return c.Exec(ctx, rest[0], env, rest[1:])
 	case "cp":

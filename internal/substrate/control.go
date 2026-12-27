@@ -1,6 +1,7 @@
 package substrate
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -156,9 +157,9 @@ func (s *controlAPI) EnsureTemplate(ctx context.Context, spec provider.Spec) (_ 
 }
 
 var keeps = map[string]ateapipb.SnapshotFidelity{
-	"memory":  ateapipb.SnapshotFidelity_SNAPSHOT_FIDELITY_MEMORY,
-	"files":   ateapipb.SnapshotFidelity_SNAPSHOT_FIDELITY_ROOTFS,
-	"volumes": ateapipb.SnapshotFidelity_SNAPSHOT_FIDELITY_VOLUMES,
+	"memory":    ateapipb.SnapshotFidelity_SNAPSHOT_FIDELITY_MEMORY,
+	"rootfs":    ateapipb.SnapshotFidelity_SNAPSHOT_FIDELITY_ROOTFS,
+	"workspace": ateapipb.SnapshotFidelity_SNAPSHOT_FIDELITY_VOLUMES,
 }
 
 // template builds the ActorTemplate for spec, named by a hash of its content so
@@ -176,7 +177,7 @@ func template(atespace, image string, spec provider.Spec) *ateapipb.ActorTemplat
 			SecurityContext: &ateapipb.SecurityContext{Capabilities: &ateapipb.Capabilities{Add: []string{"SETUID", "SETGID", "CHOWN"}}},
 		}},
 		Volumes:        []*ateapipb.Volume{{Name: "workspace", DurableDir: &ateapipb.DurableDirVolumeSource{}}},
-		SnapshotConfig: &ateapipb.SnapshotConfig{PreferredFidelity: keeps[spec.Keep]},
+		SnapshotConfig: &ateapipb.SnapshotConfig{PreferredFidelity: keeps[cmp.Or(spec.Keep, "memory")]},
 		Resources:      &ateapipb.ResourceRequirements{Limits: &ateapipb.Resources{CpuMillicores: cpu, MemoryBytes: mem}},
 	}
 	return nameByContent(t)

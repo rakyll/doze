@@ -51,7 +51,7 @@ func PushImage(t *testing.T, c v1.Config) string {
 }
 
 func Spec(image, name string) provider.Spec {
-	return provider.Spec{Image: image, Name: name, CPU: "1", Memory: "1Gi", Keep: "memory"}
+	return provider.Spec{Image: image, Name: name, CPU: "1", Memory: "1Gi"}
 }
 
 // Sandbox is a sandbox at any of the fake providers below. They follow the
@@ -241,7 +241,7 @@ func CheckExec(t *testing.T, c *cli.Commands) {
 // CheckRefusals makes sure that what a provider can't do fails with its name.
 func CheckRefusals(t *testing.T, c *cli.Commands, s provider.Spec, changes ...func(*provider.Spec)) {
 	t.Helper()
-	for _, change := range append(changes, func(s *provider.Spec) { s.From = "v1" }, func(s *provider.Spec) { s.Keep = "volumes" }) {
+	for _, change := range append(changes, func(s *provider.Spec) { s.From = "v1" }, func(s *provider.Spec) { s.Keep = "workspace" }) {
 		s := s
 		change(&s)
 		if err := c.Create(t.Context(), s); err == nil || !strings.HasPrefix(err.Error(), c.Provider.Name()+" ") {
@@ -292,5 +292,21 @@ func checkCp(t *testing.T, c *cli.Commands) {
 	}
 	if info, err := os.Stat(filepath.Join(back, "link")); err != nil || info.Size() != 0 || info.Mode() != 0o600 {
 		t.Fatal(info, err)
+	}
+}
+
+// CheckSizes checks a rounding of sizes, both written as CPU and memory.
+func CheckSizes(t *testing.T, size func(cpu, mem int64) (int64, int64), sizes map[string]string) {
+	t.Helper()
+	for asked, want := range sizes {
+		var s provider.Spec
+		s.CPU, s.Memory, _ = strings.Cut(asked, " ")
+		cpu, mem := size(s.Limits())
+		if got := provider.FormatCPU(cpu) + " " + provider.FormatMemory(mem); got != want {
+			t.Errorf("%s became %s, not %s", asked, got, want)
+		}
+		if cpu2, mem2 := size(cpu, mem); cpu2 != cpu || mem2 != mem {
+			t.Errorf("%s is rounded again, to %d %d", want, cpu2, mem2)
+		}
 	}
 }

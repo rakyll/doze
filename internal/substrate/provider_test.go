@@ -23,7 +23,6 @@ const (
 type fake struct {
 	mu     sync.Mutex
 	actors map[string]ateapipb.ActorState
-	pods   []string
 	exited bool // programs have exited, unnoticed
 	tags   []*ateapipb.Tag
 	from   map[string]string // the tag each actor was created from
@@ -47,11 +46,8 @@ func (f *fake) Templates(context.Context) ([]*ateapipb.ActorTemplate, error) {
 		Resources: &ateapipb.ResourceRequirements{Limits: &ateapipb.Resources{CpuMillicores: 2000, MemoryBytes: 1 << 30}}}}, nil
 }
 
-func (f *fake) Workers(context.Context) (out []*ateapipb.Worker, _ error) {
-	for _, p := range append([]string{"w"}, f.pods...)[min(1, len(f.pods)):] {
-		out = append(out, &ateapipb.Worker{WorkerPod: p, Status: &ateapipb.WorkerStatus{Capacity: &ateapipb.WorkerResources{CpuMillicores: 4000, MemoryBytes: 8 << 30}}})
-	}
-	return out, nil
+func (f *fake) Workers(context.Context) ([]*ateapipb.Worker, error) {
+	return []*ateapipb.Worker{{WorkerPod: "w", Status: &ateapipb.WorkerStatus{Capacity: &ateapipb.WorkerResources{CpuMillicores: 4000, MemoryBytes: 8 << 30}}}}, nil
 }
 
 func ateActor(name string, s ateapipb.ActorState) *ateapipb.Actor {

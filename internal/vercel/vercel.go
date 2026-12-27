@@ -129,22 +129,29 @@ func (v *Provider) Get(ctx context.Context, name string) (provider.Actor, error)
 	return s.actor(v.prefix), nil
 }
 
+// size rounds up to what can be asked for. Vercel Sandbox has 1 CPU or an even number, and 2 GiB of memory for each.
+func size(cpu, mem int64) (int64, int64) {
+	cpus := max(provider.RoundUp(cpu, 1000)/1000, provider.RoundUp(mem, 2<<30)/(2<<30))
+	if cpus > 1 {
+		cpus = provider.RoundUp(cpus, 2)
+	}
+	if cpus*1000 == cpu {
+		return cpu, mem // any extra memory is not worth a message
+	}
+	return cpus * 1000, cpus * 2 << 30
+}
+
 func (v *Provider) Prepare(ctx context.Context, s provider.Spec) (create func(context.Context, string) error, idle bool, err error) {
-	if err := s.OnlyKeeps("Vercel Sandbox", "files"); err != nil {
+	if host, _, more := strings.Cut(s.Image, "/"); more && strings.ContainsAny(host, ".:") && host != registry {
+		return nil, false, fmt.Errorf("Vercel Sandbox only runs images from its own registry, %s, and %s is elsewhere; push it there first: https://vercel.com/docs/sandbox/concepts/images", registry, s.Image)
+	}
+	cpu, _, err := s.Fit(v.log, "Vercel Sandbox", "rootfs", size)
+	if err != nil {
 		return nil, false, err
 	}
-	cpu, mem := s.Limits()
 	cpus := cpu / 1000
-	switch host, _, more := strings.Cut(s.Image, "/"); {
-	case more && strings.ContainsAny(host, ".:") && host != registry:
-		return nil, false, fmt.Errorf("Vercel Sandbox only runs images from its own registry, %s, and %s is elsewhere; push it there first: https://vercel.com/docs/sandbox/concepts/images", registry, s.Image)
-	case cpu%1000 != 0 || cpus != 1 && cpus%2 != 0:
-		return nil, false, fmt.Errorf("Vercel Sandbox needs 1 CPU or an even number, so --cpu can't be %s", s.CPU)
-	case mem > cpus*2<<30:
-		return nil, false, fmt.Errorf("Vercel Sandbox gives actors 2Gi of memory for each CPU, so --memory %s needs a higher --cpu", s.Memory)
-	}
 	if len(s.Command) == 0 {
-		fmt.Fprintf(v.log, "Vercel Sandbox doesn't run an image's own program, so the actor will sit idle when resumed. Get in with doze exec, or run something with: doze create %s --keep files -- <command>\n", s.Image)
+		fmt.Fprintf(v.log, "Vercel Sandbox doesn't run an image's own program, so the actor will sit idle when resumed. Get in with doze exec, or run something with: doze create %s -- <command>\n", s.Image)
 	}
 	return func(ctx context.Context, name string) error {
 		in := map[string]any{

@@ -40,10 +40,6 @@ type Provider interface {
 	Exec(ctx context.Context, a Actor, env, command []string, stdin io.Reader, out, errOut io.Writer) (*Process, error)
 }
 
-type Logger interface {
-	Logs(ctx context.Context, a Actor, follow bool, tail int, out, errOut io.Writer) error
-}
-
 type Reverter interface {
 	// Revert leaves an actor suspended at its last snapshot. changed is false
 	// when it already was.

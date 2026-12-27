@@ -227,7 +227,7 @@ func TestTensorlake(t *testing.T) {
 	if err := c.Delete(t.Context(), []string{"a"}, false, nil); err != nil {
 		t.Fatal(err)
 	}
-	providertest.CheckRefusals(t, c, s, func(s *provider.Spec) { s.Memory = "512Mi" }, func(s *provider.Spec) { s.Memory = "9Gi" }, func(s *provider.Spec) { s.Keep = "files" })
+	providertest.CheckRefusals(t, c, s, func(s *provider.Spec) { s.Keep = "rootfs" })
 	s.Name, s.Command = strings.Repeat("x", 60), nil
 	if err := c.Create(t.Context(), s); err == nil || !strings.Contains(out.String(), "at most 63") || len(f.Imports) != 1 {
 		t.Fatal(err, out, f.Imports)
@@ -262,4 +262,8 @@ func (r renamed) List(ctx context.Context) ([]provider.Actor, error) {
 		all[i].Image = "app:1"
 	}
 	return all, err
+}
+
+func TestSize(t *testing.T) {
+	providertest.CheckSizes(t, size, map[string]string{"1 1Gi": "1 1Gi", "2 1Gi": "2 2Gi", "1 8Gi": "1 8Gi", "1 9Gi": "1125m 9Gi", "500m 256Mi": "500m 512Mi"})
 }

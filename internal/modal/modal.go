@@ -118,16 +118,15 @@ func (m *Provider) Get(ctx context.Context, name string) (provider.Actor, error)
 	return provider.Actor{}, provider.ErrNotFound
 }
 
+// size rounds up to what can be asked for. Modal has whole mebibytes.
+func size(cpu, mem int64) (int64, int64) {
+	return max(cpu, 125), max(provider.RoundUp(mem, 1<<20), 128<<20)
+}
+
 func (m *Provider) Prepare(ctx context.Context, s provider.Spec) (create func(context.Context, string) error, idle bool, err error) {
-	if err := s.OnlyKeeps("Modal", "files"); err != nil {
+	cpu, mem, err := s.Fit(m.log, "Modal", "rootfs", size)
+	if err != nil {
 		return nil, false, err
-	}
-	cpu, mem := s.Limits()
-	switch {
-	case cpu < 125:
-		return nil, false, fmt.Errorf("Modal needs at least 125m of CPU, so --cpu can't be %s", s.CPU)
-	case mem%(1<<20) != 0 || mem < 128<<20:
-		return nil, false, fmt.Errorf("Modal needs whole mebibytes of memory, at least 128Mi, so --memory can't be %s", s.Memory)
 	}
 	pinned, err := provider.Pin(ctx, s.Image)
 	if err != nil {

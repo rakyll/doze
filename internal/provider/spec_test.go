@@ -21,7 +21,7 @@ func TestActorName(t *testing.T) {
 }
 
 func TestValidate(t *testing.T) {
-	ok := Spec{Image: "x", CPU: "500m", Memory: "512Mi", Keep: "files"}
+	ok := Spec{Image: "x", CPU: "500m", Memory: "512Mi", Keep: "rootfs"}
 	if err := ok.Validate(); err != nil {
 		t.Fatal(err)
 	}
@@ -39,6 +39,30 @@ func TestOnlyShell(t *testing.T) {
 		"/docker-entrypoint.sh nginx -g daemon off;": false, "python app.py": false} {
 		if OnlyShell(strings.Fields(argv)) != want {
 			t.Errorf("%q", argv)
+		}
+	}
+}
+
+func TestFit(t *testing.T) {
+	double := func(cpu, mem int64) (int64, int64) { return cpu * 2, mem }
+	same := func(cpu, mem int64) (int64, int64) { return cpu, mem }
+	for _, tc := range []struct {
+		asked, keeps string
+		size         func(cpu, mem int64) (int64, int64)
+		says         string
+	}{
+		{"", "memory", same, ""},
+		{"rootfs", "rootfs", same, ""},
+		{"", "rootfs", same, "P saves files but not running processes, so the actor's program starts over with every resume.\n"},
+		{"", "memory", double, "P has no size with 500m CPU and 1Gi of memory, so the actor gets 1 CPU and 1Gi.\n"},
+		{"memory", "rootfs", same, "P doesn't support --keep memory, only rootfs"},
+	} {
+		var log strings.Builder
+		if _, _, err := (Spec{CPU: "500m", Memory: "1Gi", Keep: tc.asked}).Fit(&log, "P", tc.keeps, tc.size); err != nil {
+			log.WriteString(err.Error())
+		}
+		if log.String() != tc.says {
+			t.Errorf("%+v: %s", tc, &log)
 		}
 	}
 }

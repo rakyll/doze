@@ -234,12 +234,8 @@ func TestModal(t *testing.T) {
 	c, f, out := setup(t)
 	image := providertest.PushImage(t, v1.Config{Entrypoint: []string{"tini", "--"}, Cmd: []string{"serve"}})
 	s := providertest.Spec(image, "a")
-	if err := c.Create(t.Context(), s); err == nil || !strings.Contains(err.Error(), "needs --keep files") {
-		t.Fatal(err)
-	}
-	s.Keep = "files"
-	providertest.CheckRefusals(t, c, s, func(s *provider.Spec) { s.Memory = "64Mi" }, func(s *provider.Spec) { s.CPU = "100m" })
-	if err := c.Create(t.Context(), s); err != nil {
+	providertest.CheckRefusals(t, c, s, func(s *provider.Spec) { s.Keep = "memory" })
+	if err := c.Create(t.Context(), s); err != nil || !strings.Contains(out.String(), "saves files but not running processes") {
 		t.Fatal(err, out)
 	}
 	if got := fmt.Sprint(f.Sandboxes["a"].Program); got != "[tini -- serve]" {
@@ -257,4 +253,8 @@ func TestModal(t *testing.T) {
 	}
 	f.Sandboxes["mine"] = &providertest.Sandbox{Id: "sx-mine", State: "running"} // has no tag
 	providertest.CheckLifecycle(t, c, f.Cloud, out, s, 1)
+}
+
+func TestSize(t *testing.T) {
+	providertest.CheckSizes(t, size, map[string]string{"1 1Gi": "1 1Gi", "100m 64Mi": "125m 128Mi", "500m 512Mi": "500m 512Mi"})
 }

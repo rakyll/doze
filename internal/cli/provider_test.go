@@ -72,7 +72,6 @@ func TestProviderWithoutExtras(t *testing.T) {
 	}
 	for what, err := range map[string]error{
 		"tags":   c.Tag(ctx, "a", "v1"),
-		"logs":   c.Logs(ctx, "a", false, -1),
 		"revert": c.Revert(ctx, []string{"a"}, true, nil),
 	} {
 		if err == nil || err.Error() != "Basic doesn't support "+what {

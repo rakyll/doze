@@ -213,15 +213,3 @@ func (c *Commands) One(ctx context.Context, name string) (provider.Actor, error)
 	}
 	return a, err
 }
-
-func (c *Commands) Logs(ctx context.Context, name string, follow bool, tail int) error {
-	l, err := provider.As[provider.Logger](c.Provider, "logs")
-	if err != nil {
-		return err
-	}
-	a, err := c.One(ctx, name)
-	if err != nil {
-		return err
-	}
-	return l.Logs(ctx, a, follow, tail, c.Out, c.ErrOut)
-}

@@ -121,13 +121,16 @@ func (t *Provider) Get(ctx context.Context, name string) (provider.Actor, error)
 	return s.actor(t.prefix), nil
 }
 
+// size rounds up to what can be asked for. Tensorlake has 1 to 8 GiB of memory for each CPU.
+func size(cpu, mem int64) (int64, int64) {
+	mem = provider.RoundUp(max(mem, (cpu<<30+999)/1000), 1<<20)
+	return max(cpu, (mem*1000+8<<30-1)/(8<<30)), mem
+}
+
 func (t *Provider) Prepare(ctx context.Context, s provider.Spec) (create func(context.Context, string) error, idle bool, err error) {
-	if err := s.OnlyKeeps("Tensorlake", "memory"); err != nil {
+	cpu, mem, err := s.Fit(t.log, "Tensorlake", "memory", size)
+	if err != nil {
 		return nil, false, err
-	}
-	cpu, mem := s.Limits()
-	if mem%(1<<20) != 0 || mem*1000 < cpu<<30 || mem*1000 > cpu*8<<30 {
-		return nil, false, fmt.Errorf("Tensorlake needs 1Gi to 8Gi of memory for each CPU, so --cpu %s can't have --memory %s", s.CPU, s.Memory)
 	}
 	image, err := provider.Pin(ctx, s.Image)
 	if err != nil {
