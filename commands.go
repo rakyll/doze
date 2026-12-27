@@ -54,6 +54,7 @@ type createSpec struct {
 	command                        []string
 	count                          int
 	from                           string // a tag, instead of an image
+	resume                         bool   // start right after creating
 }
 
 var keeps = map[string]ateapipb.SnapshotFidelity{
@@ -203,7 +204,7 @@ func (c *commands) checkFits(ctx context.Context, cpu, mem int64) error {
 		formatCPU(have.GetCpuMillicores()), formatMemory(have.GetMemoryBytes()))
 }
 
-// create leaves actors suspended; resume starts them.
+// create leaves actors suspended unless s.resume is set.
 func (c *commands) create(ctx context.Context, s createSpec) error {
 	cpu, mem := s.limits()
 	tmpl := ""
@@ -240,7 +241,13 @@ func (c *commands) create(ctx context.Context, s createSpec) error {
 		fmt.Fprintf(c.errOut, "%s only starts a shell, so its actors will sit idle when resumed. Get in with doze exec, or run something with: doze create %s -- <command>\n", s.image, s.image)
 	}
 	return c.each(ctx, names, func(ctx context.Context, name string) (string, error) {
-		return "created", c.api.Create(ctx, name, tmpl, s.from)
+		if err := c.api.Create(ctx, name, tmpl, s.from); err != nil || !s.resume {
+			return "created", err
+		}
+		if err := c.api.Resume(ctx, name); err != nil {
+			return "", fmt.Errorf("was created, but could not be resumed: %s", reason(err))
+		}
+		return "running", nil
 	})
 }
 

@@ -16,8 +16,8 @@ import (
 const usage = `Create, suspend, resume and delete actors on Agent Substrate.
 
   doze create <image> [--cpu 1] [--memory 1Gi] [--name web] [-n 3]
-                     [--keep memory|files|volumes] [-- command...]
-  doze create --from <tag> [--name web] [-n 3]
+                     [--keep memory|files|volumes] [--resume] [-- command...]
+  doze create --from <tag> [--name web] [-n 3] [--resume]
   doze ls
   doze logs    <name> [-f] [--tail 20]
   doze exec    <name> [--env NAME=value] [-- command...]
@@ -30,9 +30,9 @@ const usage = `Create, suspend, resume and delete actors on Agent Substrate.
   doze tag     delete <tag>...  delete tags
   doze local   start|status|stop|delete   run a cluster on this computer
 
-create leaves actors suspended; resume starts them. An actor runs its image's
-own program, or the command after --. Images that
-only start a shell, such as alpine or golang, sit idle.
+create leaves actors suspended; resume, or create --resume, starts them. An
+actor runs its image's own program, or the command after --. Images that only
+start a shell, such as alpine or golang, sit idle.
 With no command, exec opens a shell. suspend, resume, revert and delete accept
 patterns, such as 'web-*' (quote them).
 revert rolls actors back to their last snapshot, losing later changes, and
@@ -104,6 +104,7 @@ func run(ctx context.Context, args []string) error {
 		fs.StringVar(&spec.name, "name", "", "actor name (default: from the image)")
 		fs.StringVar(&spec.from, "from", "", "start from a tag instead of an image, with its settings")
 		fs.IntVarP(&spec.count, "count", "n", 1, "how many to create")
+		fs.BoolVar(&spec.resume, "resume", false, "resume the actors right after creating them")
 	case "ls":
 	case "logs":
 		fs.BoolVarP(&follow, "follow", "f", false, "keep printing new output, through suspends and moves")

@@ -310,7 +310,7 @@ func (l *local) start(ctx context.Context) error {
 	if previous != "" {
 		fmt.Printf("To use the one from before, add --context %s.\n", previous)
 	}
-	fmt.Println("Try: doze create alpine --name dev && doze resume dev && doze exec dev")
+	fmt.Println("Try: doze create alpine --name dev --resume && doze exec dev")
 	return nil
 }
 

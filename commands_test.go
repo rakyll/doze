@@ -27,6 +27,7 @@ type fake struct {
 	from   map[string]string // the tag each actor was created from
 	own    map[string]bool   // actors with a snapshot of their own
 	env    map[string][]string
+	stuck  string // an actor that can't be resumed
 }
 
 func (f *fake) set(name string, s ateapipb.ActorState) error {
@@ -87,6 +88,9 @@ func (f *fake) Create(_ context.Context, name, tmpl, tag string) error {
 	return nil
 }
 func (f *fake) Resume(_ context.Context, name string) error {
+	if name == f.stuck {
+		return errors.New("no free worker")
+	}
 	return f.set(name, running)
 }
 func (f *fake) Suspend(_ context.Context, name string) error {
@@ -145,6 +149,18 @@ func TestCreateDoesNotStart(t *testing.T) {
 		t.Fatal(err, out)
 	}
 	if want := map[string]ateapipb.ActorState{"x-1": suspended, "x-2": suspended}; !reflect.DeepEqual(f.actors, want) {
+		t.Fatal(f.actors)
+	}
+}
+
+func TestCreateResume(t *testing.T) {
+	c, f, out := setup(map[string]ateapipb.ActorState{"old": suspended})
+	f.stuck = "x-2"
+	err := c.create(t.Context(), createSpec{image: "x", cpu: "1", memory: "1Gi", count: 2, resume: true})
+	if err == nil || !strings.Contains(out.String(), "x-2  was created, but could not be resumed: no free worker") {
+		t.Fatal(err, out)
+	}
+	if want := map[string]ateapipb.ActorState{"old": suspended, "x-1": running, "x-2": suspended}; !reflect.DeepEqual(f.actors, want) {
 		t.Fatal(f.actors)
 	}
 }

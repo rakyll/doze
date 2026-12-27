@@ -33,6 +33,7 @@ doze resume dev
 ```bash
 doze create nginx --name web -n 3      # create web-1, web-2 and web-3
 doze create alpine -- sleep 1000       # run your own command
+doze create nginx --resume             # create an actor and start it right away
 doze resume 'web-*'                    # start them, or wake them up
 doze resume web-1 --env PORT=80        # set variables on an actor's first start
 doze ls                                # list actors
