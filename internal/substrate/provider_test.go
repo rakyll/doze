@@ -1,0 +1,231 @@
+package substrate
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"reflect"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/rakyll/doze/internal/cli"
+	"github.com/rakyll/doze/internal/provider"
+	ateapipb "go.ate.dev/substrate/api/ateapi/v1"
+)
+
+const (
+	running   = ateapipb.ActorState_ACTOR_STATE_RUNNING
+	suspended = ateapipb.ActorState_ACTOR_STATE_SUSPENDED
+	crashed   = ateapipb.ActorState_ACTOR_STATE_CRASHED
+)
+
+type fake struct {
+	mu     sync.Mutex
+	actors map[string]ateapipb.ActorState
+	pods   []string
+	exited bool // programs have exited, unnoticed
+	tags   []*ateapipb.Tag
+	from   map[string]string // the tag each actor was created from
+	own    map[string]bool   // actors with a snapshot of their own
+	env    map[string][]string
+	stuck  string // an actor that can't be resumed
+}
+
+func (f *fake) set(name string, s ateapipb.ActorState) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.actors[name] = s
+	return nil
+}
+
+func (f *fake) EnsureTemplate(context.Context, provider.Spec) (string, bool, error) {
+	return "tmpl", false, nil
+}
+
+func (f *fake) Templates(context.Context) ([]*ateapipb.ActorTemplate, error) {
+	return []*ateapipb.ActorTemplate{{Metadata: &ateapipb.ResourceMetadata{Name: "tagged", Uid: "tmpl-uid"},
+		Resources: &ateapipb.ResourceRequirements{Limits: &ateapipb.Resources{CpuMillicores: 2000, MemoryBytes: 1 << 30}}}}, nil
+}
+
+func (f *fake) Workers(context.Context) (out []*ateapipb.Worker, _ error) {
+	for _, p := range append([]string{"w"}, f.pods...)[min(1, len(f.pods)):] {
+		out = append(out, &ateapipb.Worker{WorkerPod: p, Status: &ateapipb.WorkerStatus{Capacity: &ateapipb.WorkerResources{CpuMillicores: 4000, MemoryBytes: 8 << 30}}})
+	}
+	return out, nil
+}
+
+func ateActor(name string, s ateapipb.ActorState) *ateapipb.Actor {
+	return &ateapipb.Actor{Metadata: &ateapipb.ResourceMetadata{Name: name, Uid: "uid-" + name}, Status: &ateapipb.ActorStatus{State: s}}
+}
+
+func (f *fake) actor(name string) *ateapipb.Actor {
+	a := ateActor(name, f.actors[name])
+	if tag := f.from[name]; tag != "" {
+		a.SourceTag = &ateapipb.ObjectRef{Name: tag}
+		a.Status.Snapshots = []*ateapipb.Snapshot{{Owner: ateapipb.SnapshotOwner_SNAPSHOT_OWNER_TAG, DurableSnapshot: completed}}
+	}
+	if f.own[name] {
+		a.Status.Snapshots = []*ateapipb.Snapshot{{Owner: ateapipb.SnapshotOwner_SNAPSHOT_OWNER_ACTOR, DurableSnapshot: completed}}
+	}
+	return a
+}
+
+func (f *fake) Actors(context.Context) (out []*ateapipb.Actor, _ error) {
+	for n := range f.actors {
+		out = append(out, f.actor(n))
+	}
+	return out, nil
+}
+
+func (f *fake) Get(_ context.Context, name string) (*ateapipb.Actor, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.actor(name), nil
+}
+
+func (f *fake) Create(_ context.Context, name, tmpl, tag string) error {
+	if tag != "" && tmpl != "tagged" {
+		return errors.New("wrong template for the tag")
+	}
+	f.set(name, suspended)
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.from == nil {
+		f.from = map[string]string{}
+	}
+	f.from[name] = tag
+	return nil
+}
+
+func (f *fake) Resume(_ context.Context, name string) error {
+	if name == f.stuck {
+		return errors.New("no free worker")
+	}
+	return f.set(name, running)
+}
+
+func (f *fake) Suspend(_ context.Context, name string) error {
+	if f.exited {
+		f.set(name, crashed)
+		return errors.New("checkpoint failed")
+	}
+	return f.set(name, suspended)
+}
+
+func (f *fake) Revert(_ context.Context, name string) error { return f.set(name, suspended) }
+
+func (f *fake) Delete(_ context.Context, name string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	delete(f.actors, name)
+	return nil
+}
+
+func setup(actors map[string]ateapipb.ActorState) (*cli.Commands, *fake, *bytes.Buffer) {
+	f, out := &fake{actors: actors}, &bytes.Buffer{}
+	return &cli.Commands{Provider: &Provider{api: f, atespace: "t"}, Atespace: "t", Out: out, ErrOut: out}, f, out
+}
+
+func TestCreateDoesNotStart(t *testing.T) {
+	c, f, out := setup(map[string]ateapipb.ActorState{})
+	if err := c.Create(t.Context(), provider.Spec{Image: "x", CPU: "1", Memory: "1Gi", Count: 2}); err != nil {
+		t.Fatal(err, out)
+	}
+	if want := map[string]ateapipb.ActorState{"x-1": suspended, "x-2": suspended}; !reflect.DeepEqual(f.actors, want) {
+		t.Fatal(f.actors)
+	}
+}
+
+func TestCreateResume(t *testing.T) {
+	c, f, out := setup(map[string]ateapipb.ActorState{"old": suspended})
+	f.stuck = "x-2"
+	err := c.Create(t.Context(), provider.Spec{Image: "x", CPU: "1", Memory: "1Gi", Count: 2, Resume: true})
+	if err == nil || !strings.Contains(out.String(), "x-2  was created, but could not be resumed: no free worker") {
+		t.Fatal(err, out)
+	}
+	if want := map[string]ateapipb.ActorState{"old": suspended, "x-1": running, "x-2": suspended}; !reflect.DeepEqual(f.actors, want) {
+		t.Fatal(f.actors)
+	}
+}
+
+func TestExecResumes(t *testing.T) {
+	c, f, out := setup(map[string]ateapipb.ActorState{"a": suspended, "b": running, "c": crashed, "d": suspended, "e": ateapipb.ActorState_ACTOR_STATE_RESUMING})
+	f.stuck = "d"
+	for name, want := range map[string]string{"a": "", "b": "", "c": "doze revert c", "d": "no free worker", "e": ""} {
+		out.Reset()
+		was := f.actors[name]
+		a, err := c.Started(t.Context(), name)
+		if want != "" {
+			if err == nil || !strings.Contains(err.Error(), want) || f.actors[name] != was {
+				t.Errorf("%s: %v, now %s", name, err, f.actors[name])
+			}
+		} else if err != nil || a.State != provider.StateRunning || (out.Len() > 0) != (was != running) {
+			t.Errorf("%s: %v, %v, said %q", name, a, err, out)
+		}
+	}
+}
+
+func TestUnknownNameChangesNothing(t *testing.T) {
+	c, f, _ := setup(map[string]ateapipb.ActorState{"a": running})
+	if c.Delete(t.Context(), []string{"a", "typo"}, true, nil) == nil || len(f.actors) != 1 {
+		t.Fatal("deleted despite a name that matches nothing")
+	}
+}
+
+func TestDeletePatternAsks(t *testing.T) {
+	c, f, _ := setup(map[string]ateapipb.ActorState{"web-1": running, "web-2": suspended, "db": running})
+	answer := false
+	ask := func(string) (bool, error) { return answer, nil }
+	if c.Delete(t.Context(), []string{"web-*"}, false, ask) == nil || len(f.actors) != 3 {
+		t.Fatal("deleted after no")
+	}
+	answer = true
+	if err := c.Delete(t.Context(), []string{"web-*"}, false, ask); err != nil {
+		t.Fatal(err)
+	}
+	if want := map[string]ateapipb.ActorState{"db": running}; !reflect.DeepEqual(f.actors, want) {
+		t.Fatal(f.actors)
+	}
+}
+
+func TestResumeLeavesCrashed(t *testing.T) {
+	c, f, out := setup(map[string]ateapipb.ActorState{"a": crashed})
+	if c.Resume(t.Context(), []string{"a"}, nil) == nil || f.actors["a"] != crashed || !strings.Contains(out.String(), "doze revert a") {
+		t.Fatal(out)
+	}
+}
+
+func TestTooLargeCreatesNothing(t *testing.T) {
+	c, f, _ := setup(map[string]ateapipb.ActorState{})
+	err := c.Create(t.Context(), provider.Spec{Image: "x", CPU: "64", Memory: "1Gi", Count: 1})
+	if err == nil || !strings.Contains(err.Error(), "largest has 4 CPU and 8Gi") || len(f.actors) != 0 {
+		t.Fatal(err)
+	}
+}
+
+func TestWarmUpActorsAreLeftAlone(t *testing.T) {
+	c, f, _ := setup(map[string]ateapipb.ActorState{"9ab174c5-a86d-4e14-9c30-505f361237a5": suspended, "a": running})
+	if err := c.Delete(t.Context(), []string{"*"}, true, nil); err != nil || len(f.actors) != 1 {
+		t.Fatal(err, f.actors)
+	}
+}
+
+func TestSuspendExplainsExitedPrograms(t *testing.T) {
+	c, f, out := setup(map[string]ateapipb.ActorState{"a": running})
+	f.exited = true
+	if c.Suspend(t.Context(), []string{"a"}) == nil || !strings.Contains(out.String(), "already exited") {
+		t.Fatal(out)
+	}
+}
+
+func TestTemplatesAreSharedOnlyWhenEqual(t *testing.T) {
+	base := provider.Spec{CPU: "1", Memory: "1Gi", Keep: "memory"}
+	same, other := base, base
+	same.CPU, same.Name = "1000m", "ignored"
+	other.Command = []string{"sleep", "1"}
+	id := func(s provider.Spec) string { return template("t", "img", s).GetMetadata().GetName() }
+	if id(base) != id(same) || id(base) == id(other) {
+		t.Fatal(id(base), id(same), id(other))
+	}
+}
