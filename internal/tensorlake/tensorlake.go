@@ -71,8 +71,10 @@ func (s sandbox) actor(prefix string) provider.Actor {
 	switch s.Status {
 	case "pending":
 		st = provider.StateResuming
-	case "resume_failed": // the saved state is still there, and can be tried again
-		st = provider.StateSuspended
+	case "suspending":
+		st = "pausing"
+	case "suspended", "resume_failed": // which leaves the saved state, and can be tried again
+		st = provider.StatePaused
 	}
 	return provider.Actor{Name: strings.TrimPrefix(s.Name, prefix), State: st, Image: labelOf(s.Image),
 		CPUMilli: int64(s.Resources.CPUs*1000 + 0.5), MemBytes: s.Resources.MemoryMB << 20, Created: time.UnixMilli(s.Created), Native: s}
@@ -169,7 +171,7 @@ func (t *Provider) Prepare(ctx context.Context, s provider.Spec) (create func(co
 			err = t.settle(ctx, name, "suspended")
 		}
 		if err != nil {
-			return fmt.Errorf("was created, but could not be suspended, so it may be running: %w", err)
+			return fmt.Errorf("was created, but could not be paused, so it may be running: %w", err)
 		}
 		return nil
 	}, idle, nil
@@ -291,7 +293,7 @@ func (t *Provider) Resume(ctx context.Context, name string) error {
 	return t.settle(ctx, name, "running")
 }
 
-func (t *Provider) Suspend(ctx context.Context, name string) error {
+func (t *Provider) Pause(ctx context.Context, name string) error {
 	return t.settle(ctx, name, "suspended")
 }
 

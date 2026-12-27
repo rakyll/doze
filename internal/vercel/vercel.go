@@ -24,7 +24,7 @@ import (
 // https://vercel.com/docs/sandbox. Their names are unique in a project, so an
 // actor's name and atespace are in the sandbox's name.
 //
-// A sandbox has sessions: one ends with every suspend, which saves the files, and
+// A sandbox has sessions: one ends with every pause, which saves the files, and
 // another starts with every resume. Vercel Sandbox doesn't run an image's own program,
 // so doze starts the actor's when a session does.
 type Provider struct {
@@ -73,7 +73,7 @@ type sandbox struct {
 func (s sandbox) actor(prefix string) provider.Actor {
 	st := provider.ActorState(s.Status)
 	if s.Status == "stopped" {
-		st = provider.StateSuspended
+		st = provider.StatePaused
 	}
 	image, _, _ := strings.Cut(s.Image, "@")
 	return provider.Actor{Name: strings.TrimPrefix(s.Name, prefix), State: st, Image: image,
@@ -177,8 +177,8 @@ func (v *Provider) Prepare(ctx context.Context, s provider.Spec) (create func(co
 			return err
 		}
 		// Vercel Sandbox can't make a sandbox that is stopped.
-		if err := v.Suspend(ctx, name); err != nil {
-			return fmt.Errorf("was created, but could not be suspended, so it may be running: %w", err)
+		if err := v.Pause(ctx, name); err != nil {
+			return fmt.Errorf("was created, but could not be paused, so it may be running: %w", err)
 		}
 		return nil
 	}, false, nil
@@ -220,7 +220,7 @@ func (v *Provider) Resume(ctx context.Context, name string) error {
 	return nil
 }
 
-func (v *Provider) Suspend(ctx context.Context, name string) error {
+func (v *Provider) Pause(ctx context.Context, name string) error {
 	s, err := v.settled(ctx, name)
 	if err != nil || s.Status == "stopped" {
 		return err

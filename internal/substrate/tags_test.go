@@ -28,9 +28,9 @@ func (f *fake) DeleteTag(_ context.Context, tag string) error {
 	return nil
 }
 
-func TestTagNeedsASuspendedActor(t *testing.T) {
+func TestTagNeedsAPausedActor(t *testing.T) {
 	c, f, _ := setup(map[string]ateapipb.ActorState{"up": running, "down": crashed, "dev": suspended})
-	if err := c.Tag(t.Context(), "up", "v1"); err == nil || !strings.Contains(err.Error(), "doze suspend up") {
+	if err := c.Tag(t.Context(), "up", "v1"); err == nil || !strings.Contains(err.Error(), "doze pause up") {
 		t.Error(err)
 	}
 	if err := c.Tag(t.Context(), "down", "v1"); err == nil || !strings.Contains(err.Error(), "doze revert down") {

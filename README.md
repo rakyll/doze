@@ -2,13 +2,13 @@
 
 <h1><img src="docs/doze.svg" alt="A sleeping dormouse, the doze mascot" width="96" align="absmiddle" /> doze</h1>
 
-**Suspend and resume remote sandboxes from your terminal.**
+**Pause and resume remote sandboxes from your terminal.**
 
 A small CLI to manage resumable sandboxes across different providers: [Agent Substrate](https://github.com/agent-substrate/substrate), [E2B](https://e2b.dev), [Modal](https://modal.com), [Tensorlake](https://tensorlake.ai) and [Vercel Sandbox](https://vercel.com/docs/sandbox). It's perfect for autonomous agents to control the lifecycle of sandboxes without having to write new code.
 
 </div>
 
-Give `doze` a container image and it creates a sandbox from it, called an actor. Run a command in the actor to start it, suspend it when you don't need it, and pick up later with its files intact, and its running processes too where the [provider](#providers) can save them.
+Give `doze` a container image and it creates a sandbox from it, called an actor. Run a command in the actor to start it, pause it when you don't need it, and pick up later with its files intact, and its running processes too where the [provider](#providers) can save them.
 
 ## Quick start
 
@@ -23,7 +23,7 @@ Create an actor, start it, put it to sleep, and wake it up:
 ```bash
 doze create golang:1.27 --name dev --resume
 doze exec dev -- go version
-doze suspend dev
+doze pause dev
 doze exec dev -- go version            # wakes it up first
 ```
 
@@ -39,16 +39,16 @@ doze exec web-1 -- ls /workspace       # or run one command
 doze exec web-1 --env DEBUG=1 -- env   # with environment variables
 doze cp ./site web-1:/workspace        # copy a file or directory to an actor
 doze cp web-1:/etc/nginx .             # or from it
-doze suspend 'web-*'                   # suspend everything that matches
+doze pause 'web-*'                     # pause everything that matches
 doze revert web-1                      # roll back to the last snapshot, for example after a crash; exec starts it again
-doze tag web-1 v1                      # save a suspended actor as a tag
+doze tag web-1 v1                      # save a paused actor as a tag
 doze create --from v1 --name web-2     # create an actor from it
 doze tag                               # list tags
 doze tag delete v1                     # delete a tag
 doze delete 'web-*'                    # delete, after asking
 ```
 
-`exec` and `cp` start a suspended actor, and leave it running. `cp` follows the rules of `cp -r`. It uses `sh` and `tar` in the actor, and `base64` to copy from it, so the image must have them.
+`exec` and `cp` start a paused actor, and leave it running. `cp` follows the rules of `cp -r`. It uses `sh` and `tar` in the actor, and `base64` to copy from it, so the image must have them.
 
 Run `doze help` for all the flags.
 
@@ -56,7 +56,7 @@ Run `doze help` for all the flags.
 
 Choose a provider with `DOZE_PROVIDER`, and give `doze` its credentials in the environment:
 
-| `DOZE_PROVIDER` | Credentials | A suspend saves | Suspends by itself |
+| `DOZE_PROVIDER` | Credentials | A pause saves | Pauses by itself |
 | --- | --- | --- | --- |
 | `substrate` (default) | your kubeconfig | memory and files, or less with `--keep` | never |
 | `e2b` | `E2B_API_KEY` | memory and files | after an hour |
@@ -64,9 +64,9 @@ Choose a provider with `DOZE_PROVIDER`, and give `doze` its credentials in the e
 | `modal` | `MODAL_TOKEN_ID`, `MODAL_TOKEN_SECRET` | files | after a day |
 | `vercel` | `VERCEL_TOKEN`, `VERCEL_TEAM_ID`, `VERCEL_PROJECT_ID` | files | after 45 minutes |
 
-`create`, `ls`, `exec`, `cp`, `suspend` and `delete` work with all of them. Tags and `revert` need Agent Substrate.
+`create`, `ls`, `exec`, `cp`, `pause` and `delete` work with all of them. Tags and `revert` need Agent Substrate.
 
-The same `create` works everywhere. If a provider doesn't have the CPU and memory you ask for, `doze` rounds them up to a size it has, and tells you. It also tells you if only files will be saved. An actor may be suspended at any time, so its program should keep what matters in files; `exec` wakes it up again.
+The same `create` works everywhere. If a provider doesn't have the CPU and memory you ask for, `doze` rounds them up to a size it has, and tells you. It also tells you if only files will be saved. An actor may be paused at any time, so its program should keep what matters in files; `exec` wakes it up again.
 
 ### Agent Substrate
 
@@ -77,7 +77,7 @@ doze create golang:1.27 --name dev --resume
 doze exec dev -- go version
 ```
 
-- By default, a suspend saves memory and files. Use `doze create --keep rootfs` to save all files but not running processes, or `--keep workspace` to save only `/workspace`.
+- By default, a pause saves memory and files. Use `doze create --keep rootfs` to save all files but not running processes, or `--keep workspace` to save only `/workspace`.
 - `exec` and `cp` need gVisor workers.
 - `doze` connects through a port-forward. To connect directly, set the control API's address:
 

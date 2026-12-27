@@ -69,9 +69,16 @@ func (p *Provider) actors(ctx context.Context) ([]*ateapipb.Actor, error) {
 }
 
 func fromSubstrate(a *ateapipb.Actor) provider.Actor {
+	state := strings.ToLower(strings.TrimPrefix(a.GetStatus().GetState().String(), "ACTOR_STATE_"))
+	switch a.GetStatus().GetState() {
+	case ateapipb.ActorState_ACTOR_STATE_SUSPENDED:
+		state = string(provider.StatePaused)
+	case ateapipb.ActorState_ACTOR_STATE_SUSPENDING:
+		state = "pausing"
+	}
 	return provider.Actor{
 		Name:    a.GetMetadata().GetName(),
-		State:   provider.ActorState(strings.ToLower(strings.TrimPrefix(a.GetStatus().GetState().String(), "ACTOR_STATE_"))),
+		State:   provider.ActorState(state),
 		Crash:   a.GetStatus().GetCrash().GetMessage(),
 		Created: a.GetMetadata().GetCreateTime().AsTime(),
 		Native:  a,
@@ -170,7 +177,7 @@ func (p *Provider) Resume(ctx context.Context, name string) error {
 	return p.api.Resume(ctx, name)
 }
 
-func (p *Provider) Suspend(ctx context.Context, name string) error {
+func (p *Provider) Pause(ctx context.Context, name string) error {
 	return p.api.Suspend(ctx, name)
 }
 
@@ -179,9 +186,9 @@ func (p *Provider) Delete(ctx context.Context, name string) error {
 }
 
 func (p *Provider) Revert(ctx context.Context, a provider.Actor) (changed bool, err error) {
-	// A suspended actor only has something to lose while its snapshot is
-	// still on its node, not yet uploaded. doze never suspends that way.
-	if a.State == provider.StateSuspended &&
+	// A paused actor only has something to lose while its snapshot is
+	// still on its node, not yet uploaded. doze never pauses that way.
+	if a.State == provider.StatePaused &&
 		!slices.ContainsFunc(a.Native.(*ateapipb.Actor).GetStatus().GetSnapshots(), func(s *ateapipb.Snapshot) bool { return !saved(s) }) {
 		return false, nil
 	}
@@ -213,7 +220,7 @@ func (p *Provider) CreateTag(ctx context.Context, actor, tag string) error {
 }
 
 // DeleteTag refuses to delete a tag that holds the only snapshot of an actor,
-// which is so until an actor created from it has run and been suspended.
+// which is so until an actor created from it has run and been paused.
 func (p *Provider) DeleteTag(ctx context.Context, name string) error {
 	actors, err := p.actors(ctx)
 	if err != nil {
@@ -230,7 +237,7 @@ func (p *Provider) DeleteTag(ctx context.Context, name string) error {
 	}
 	if len(users) > 0 {
 		slices.Sort(users)
-		return fmt.Errorf("is the only snapshot of %s; delete them, or wake them with doze exec and suspend them again, first", strings.Join(users, ", "))
+		return fmt.Errorf("is the only snapshot of %s; delete them, or wake them with doze exec and pause them again, first", strings.Join(users, ", "))
 	}
 	return p.api.DeleteTag(ctx, name)
 }

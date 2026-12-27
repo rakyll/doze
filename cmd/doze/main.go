@@ -30,26 +30,26 @@ Tensorlake and Vercel Sandbox.
   doze exec    <name> [--env NAME=value] [-- command...]
   doze cp      <path> <name>:<path>   copy a file or directory to an actor
   doze cp      <name>:<path> <path>   or from it
-  doze suspend <name>...
+  doze pause   <name>...
   doze revert  <name>... [--yes]
   doze delete  <name>... [--yes]
-  doze tag     <name> <tag>     save a suspended actor as a tag
+  doze tag     <name> <tag>     save a paused actor as a tag
   doze tag                      list tags
   doze tag     delete <tag>...  delete tags
 
-create leaves actors suspended, unless it has --resume. exec and cp resume a
-suspended actor first, and leave it running.
+create leaves actors paused, unless it has --resume. exec and cp resume a
+paused actor first, and leave it running.
 An actor runs its image's own program, or the command after --. Images that only
 start a shell, such as alpine or golang, sit idle.
---keep is what a suspend saves: memory (all files and running processes), rootfs
+--keep is what a pause saves: memory (all files and running processes), rootfs
 (all files) or workspace (only /workspace). The default is the most the provider
 can save, and only Agent Substrate has a choice.
 With no command, exec opens a shell.
 cp follows the rules of cp -r: it copies into the destination if that is a
 directory, and otherwise to that name. dir/. copies what is in dir.
-suspend, revert and delete accept patterns, such as 'web-*' (quote them).
+pause, revert and delete accept patterns, such as 'web-*' (quote them).
 revert rolls actors back to their last snapshot, losing later changes, and
-leaves them suspended.
+leaves them paused.
 
 Every command also takes:
   -a, --atespace <name>   where the actors live (default "default")
@@ -67,7 +67,7 @@ Actors run on Agent Substrate, unless DOZE_PROVIDER says otherwise:
 E2B and Tensorlake always save memory and all files. Modal and Vercel Sandbox save
 all files, but start the actor's program over with every resume. All four round
 --cpu and --memory up to a size they have, and have no tags or revert. They also
-suspend actors by themselves after a while: E2B after an hour, Modal after a day,
+pause actors by themselves after a while: E2B after an hour, Modal after a day,
 Vercel Sandbox after 45 minutes, and Tensorlake when idle for as long as your
 plan says.
 
@@ -105,14 +105,14 @@ func run(ctx context.Context, args []string) error {
 	case "create":
 		fs.StringVar(&spec.CPU, "cpu", "1", "CPU limit, such as 500m or 2")
 		fs.StringVar(&spec.Memory, "memory", "1Gi", "memory limit, such as 512Mi or 4Gi")
-		fs.StringVar(&spec.Keep, "keep", "", "what survives a suspend: memory (all files and running processes), rootfs (all files), or workspace (only /workspace) (default: the most the provider can save)")
+		fs.StringVar(&spec.Keep, "keep", "", "what survives a pause: memory (all files and running processes), rootfs (all files), or workspace (only /workspace) (default: the most the provider can save)")
 		fs.StringVar(&spec.Name, "name", "", "actor name (default: from the image)")
 		fs.StringVar(&spec.From, "from", "", "start from a tag instead of an image, with its settings")
 		fs.BoolVar(&spec.Resume, "resume", false, "resume the actor right after creating it")
 	case "ls", "cp":
 	case "exec":
 		fs.StringArrayVarP(&env, "env", "e", nil, "set a variable for the command, as NAME=value")
-	case "suspend":
+	case "pause":
 	case "revert", "delete":
 		fs.BoolVarP(&yes, "yes", "y", false, "don't ask before changing what a pattern matched")
 	case "tag":
@@ -194,8 +194,8 @@ func run(ctx context.Context, args []string) error {
 		return c.Exec(ctx, rest[0], env, rest[1:])
 	case "cp":
 		return c.Cp(ctx, cp)
-	case "suspend":
-		return c.Suspend(ctx, rest)
+	case "pause":
+		return c.Pause(ctx, rest)
 	case "revert":
 		return c.Revert(ctx, rest, yes, cli.Confirm(where))
 	case "tag":

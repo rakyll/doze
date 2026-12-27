@@ -219,7 +219,7 @@ func TestTensorlake(t *testing.T) {
 		t.Fatal(got)
 	}
 	f.Sandboxes["doze-t--a"].State = "resume_failed" // can be tried again
-	if a, err := c.One(t.Context(), "a"); err != nil || a.State != provider.StateSuspended {
+	if a, err := c.One(t.Context(), "a"); err != nil || a.State != provider.StatePaused {
 		t.Fatal(a, err)
 	}
 	f.Sandboxes["doze-t--a"].State = "running"

@@ -212,7 +212,7 @@ func TestVercel(t *testing.T) {
 		if err := c.Provider.Resume(t.Context(), "a"); err != nil { // it already runs
 			t.Fatal(err)
 		}
-		if err := c.Suspend(t.Context(), []string{"a"}); err != nil {
+		if err := c.Pause(t.Context(), []string{"a"}); err != nil {
 			t.Fatal(err, out)
 		}
 	}

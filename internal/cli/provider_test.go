@@ -31,7 +31,7 @@ func (b basic) Get(_ context.Context, name string) (provider.Actor, error) {
 }
 
 func (b basic) Prepare(context.Context, provider.Spec) (func(context.Context, string) error, bool, error) {
-	return b.Suspend, false, nil
+	return b.Pause, false, nil
 }
 
 func (b basic) Resume(_ context.Context, name string) error {
@@ -39,8 +39,8 @@ func (b basic) Resume(_ context.Context, name string) error {
 	return nil
 }
 
-func (b basic) Suspend(_ context.Context, name string) error {
-	b[name] = provider.StateSuspended
+func (b basic) Pause(_ context.Context, name string) error {
+	b[name] = provider.StatePaused
 	return nil
 }
 
@@ -57,7 +57,7 @@ func TestProviderWithoutExtras(t *testing.T) {
 	b, out := basic{}, &bytes.Buffer{}
 	c := &Commands{Provider: b, Atespace: "t", Out: out, ErrOut: out}
 	ctx := t.Context()
-	if err := c.Create(ctx, provider.Spec{Image: "x", Name: "a"}); err != nil || b["a"] != provider.StateSuspended {
+	if err := c.Create(ctx, provider.Spec{Image: "x", Name: "a"}); err != nil || b["a"] != provider.StatePaused {
 		t.Fatal(err, b)
 	}
 	var code provider.ExitCode
@@ -67,7 +67,7 @@ func TestProviderWithoutExtras(t *testing.T) {
 	if err := c.Ls(ctx); err != nil || !strings.Contains(out.String(), "running") {
 		t.Fatal(err, out)
 	}
-	if err := c.Suspend(ctx, []string{"a"}); err != nil || b["a"] != provider.StateSuspended {
+	if err := c.Pause(ctx, []string{"a"}); err != nil || b["a"] != provider.StatePaused {
 		t.Fatal(err, b)
 	}
 	for what, err := range map[string]error{
@@ -78,7 +78,7 @@ func TestProviderWithoutExtras(t *testing.T) {
 			t.Errorf("%s: %v", what, err)
 		}
 	}
-	if b["a"] != provider.StateSuspended {
+	if b["a"] != provider.StatePaused {
 		t.Error("changed by something unsupported")
 	}
 	if err := c.Exec(ctx, "typo", nil, nil); err == nil || !strings.Contains(err.Error(), "no actor named") {

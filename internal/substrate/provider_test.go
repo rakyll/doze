@@ -205,10 +205,10 @@ func TestWarmUpActorsAreLeftAlone(t *testing.T) {
 	}
 }
 
-func TestSuspendExplainsExitedPrograms(t *testing.T) {
+func TestPauseExplainsExitedPrograms(t *testing.T) {
 	c, f, out := setup(map[string]ateapipb.ActorState{"a": running})
 	f.exited = true
-	if c.Suspend(t.Context(), []string{"a"}) == nil || !strings.Contains(out.String(), "already exited") {
+	if c.Pause(t.Context(), []string{"a"}) == nil || !strings.Contains(out.String(), "already exited") {
 		t.Fatal(out)
 	}
 }

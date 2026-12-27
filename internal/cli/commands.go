@@ -62,7 +62,7 @@ func (c *Commands) each(ctx context.Context, names []string, fn func(ctx context
 	return nil
 }
 
-// Create leaves the actor suspended unless s.resume is set.
+// Create leaves the actor paused unless s.resume is set.
 func (c *Commands) Create(ctx context.Context, s provider.Spec) error {
 	actors, err := c.Provider.List(ctx)
 	if err != nil {
@@ -163,19 +163,19 @@ func (c *Commands) find(ctx context.Context, args []string) (names []string, byN
 	return slices.Compact(names), byName, pattern, nil
 }
 
-func (c *Commands) Suspend(ctx context.Context, args []string) error {
+func (c *Commands) Pause(ctx context.Context, args []string) error {
 	names, actors, _, err := c.find(ctx, args)
 	if err != nil {
 		return err
 	}
 	return c.each(ctx, names, func(ctx context.Context, name string) (string, error) {
 		switch actors[name].State {
-		case provider.StateSuspended:
-			return "already suspended", nil
+		case provider.StatePaused:
+			return "already paused", nil
 		case provider.StateCrashed:
-			return "", errors.New("has crashed, so there is nothing to suspend")
+			return "", errors.New("has crashed, so there is nothing to pause")
 		}
-		err := c.Provider.Suspend(ctx, name)
+		err := c.Provider.Pause(ctx, name)
 		if err != nil {
 			// Substrate still calls an actor running after its program has exited,
 			// then crashes it when there is no process left to save.
@@ -183,7 +183,7 @@ func (c *Commands) Suspend(ctx context.Context, args []string) error {
 				err = fmt.Errorf("could not be saved and has now crashed, most likely because its program had already exited (%s)", reason(err))
 			}
 		}
-		return "suspended", err
+		return "paused", err
 	})
 }
 

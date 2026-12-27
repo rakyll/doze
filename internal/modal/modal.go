@@ -65,7 +65,7 @@ func toActor(s *pb.SxSandboxInfo) provider.Actor {
 		CPUMilli: int64(s.GetResourceInfo().GetMilliCpu().GetValue()), MemBytes: int64(s.GetResourceInfo().GetMemoryMb().GetValue()) << 20}
 	switch {
 	case s.GetCurrentSessionExpired():
-		a.State = provider.StateSuspended
+		a.State = provider.StatePaused
 	case !s.HasCurrentSandboxId():
 		a.State = provider.StateResuming
 	}
@@ -185,7 +185,7 @@ func (m *Provider) Prepare(ctx context.Context, s provider.Spec) (create func(co
 		}
 		// Modal can't make a sandbox that is paused.
 		if err := sb.ExperimentalPause(ctx, &modalsdk.SandboxExperimentalPauseParams{Wait: true}); err != nil {
-			return fmt.Errorf("was created, but could not be suspended, so it may be running: %w", err)
+			return fmt.Errorf("was created, but could not be paused, so it may be running: %w", err)
 		}
 		return nil
 	}, idle, nil
@@ -207,7 +207,7 @@ func (m *Provider) Resume(ctx context.Context, name string) error {
 	return sb.ExperimentalResume(ctx, nil)
 }
 
-func (m *Provider) Suspend(ctx context.Context, name string) error {
+func (m *Provider) Pause(ctx context.Context, name string) error {
 	sb, err := m.sandbox(ctx, name)
 	if err != nil {
 		return err

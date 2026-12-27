@@ -16,7 +16,7 @@ type ExitCode int
 
 func (e ExitCode) Error() string { return "exit code " + strconv.Itoa(int(e)) }
 
-// Provider runs actors somewhere. It must be able to suspend one on request,
+// Provider runs actors somewhere. It must be able to pause one on request,
 // with its memory and running processes, and resume it later. What only some
 // providers can do is in the interfaces below it.
 type Provider interface {
@@ -27,13 +27,13 @@ type Provider interface {
 	// Get returns errNotFound when there is no such actor.
 	Get(ctx context.Context, name string) (Actor, error)
 	// Prepare does what all actors made from spec share, and fails if none could
-	// ever run. create then makes one of them, suspended. idle reports that the
+	// ever run. create then makes one of them, paused. idle reports that the
 	// image has nothing to run, so its actors just sleep.
 	Prepare(ctx context.Context, spec Spec) (create func(ctx context.Context, name string) error, idle bool, err error)
 	// Resume returns once the actor runs. It joins a resume already under way.
 	Resume(ctx context.Context, name string) error
-	// Suspend returns once the actor's state is safe.
-	Suspend(ctx context.Context, name string) error
+	// Pause returns once the actor's state is safe.
+	Pause(ctx context.Context, name string) error
 	// Delete returns once the actor is gone.
 	Delete(ctx context.Context, name string) error
 	// Exec starts a command in a running actor. Canceling ctx disconnects.
@@ -41,14 +41,14 @@ type Provider interface {
 }
 
 type Reverter interface {
-	// Revert leaves an actor suspended at its last snapshot. changed is false
+	// Revert leaves an actor paused at its last snapshot. changed is false
 	// when it already was.
 	Revert(ctx context.Context, a Actor) (changed bool, err error)
 }
 
 type Tagger interface {
 	Tags(ctx context.Context) ([]Tag, error)
-	// CreateTag saves a suspended actor.
+	// CreateTag saves a paused actor.
 	CreateTag(ctx context.Context, actor, tag string) error
 	// DeleteTag fails if that would lose an actor's only snapshot.
 	DeleteTag(ctx context.Context, tag string) error
@@ -69,10 +69,10 @@ type ActorState string
 
 // Providers may have more states, which are only shown to people.
 const (
-	StateRunning   ActorState = "running"
-	StateResuming  ActorState = "resuming"
-	StateSuspended ActorState = "suspended"
-	StateCrashed   ActorState = "crashed"
+	StateRunning  ActorState = "running"
+	StateResuming ActorState = "resuming"
+	StatePaused   ActorState = "paused"
+	StateCrashed  ActorState = "crashed"
 )
 
 type Actor struct {

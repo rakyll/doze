@@ -13,7 +13,7 @@ import (
 	"golang.org/x/term"
 )
 
-// Started returns an actor, resumed if it was suspended. It doesn't revert a
+// Started returns an actor, resumed if it was paused. It doesn't revert a
 // crashed one, since that loses changes.
 func (c *Commands) Started(ctx context.Context, name string) (provider.Actor, error) {
 	a, err := c.One(ctx, name)
@@ -21,7 +21,7 @@ func (c *Commands) Started(ctx context.Context, name string) (provider.Actor, er
 		return provider.Actor{}, err
 	}
 	switch a.State {
-	case provider.StateSuspended, provider.StateResuming:
+	case provider.StatePaused, provider.StateResuming:
 		fmt.Fprintf(c.ErrOut, "Resuming %s\n", name)
 		ctx, cancel := context.WithTimeout(ctx, 3*time.Minute)
 		defer cancel()

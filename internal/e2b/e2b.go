@@ -41,7 +41,7 @@ const (
 	nameKey    = "doze-name"
 	imageKey   = "doze-image"
 	createdKey = "doze-created" // startedAt can change with a resume
-	// e2bLife is how long a sandbox runs before E2B suspends it. It is the most
+	// e2bLife is how long a sandbox runs before E2B pauses it. It is the most
 	// that every plan allows.
 	life = 3600 // seconds
 )
@@ -74,7 +74,7 @@ func (s sandbox) actor() provider.Actor {
 	created, _ := time.Parse(time.RFC3339, s.Metadata[createdKey])
 	st := provider.ActorState(s.State)
 	if s.State == "paused" {
-		st = provider.StateSuspended
+		st = provider.StatePaused
 	}
 	return provider.Actor{Name: s.Metadata[nameKey], State: st, Image: s.Metadata[imageKey],
 		CPUMilli: s.CPU * 1000, MemBytes: s.MemoryMB << 20, Created: created, Native: s}
@@ -292,7 +292,7 @@ func (e *Provider) create(ctx context.Context, name, template, image string) err
 		return errors.Join(err, e.kill(ctx, s.ID))
 	}
 	if err := e.pause(ctx, s.ID); err != nil {
-		return fmt.Errorf("was created, but could not be suspended, so it is running: %w", err)
+		return fmt.Errorf("was created, but could not be paused, so it is running: %w", err)
 	}
 	return nil
 }
@@ -306,7 +306,7 @@ func (e *Provider) Resume(ctx context.Context, name string) error {
 	return err
 }
 
-func (e *Provider) Suspend(ctx context.Context, name string) error {
+func (e *Provider) Pause(ctx context.Context, name string) error {
 	s, err := e.find(ctx, name)
 	if err != nil {
 		return err
@@ -392,7 +392,7 @@ func (e *Provider) Exec(ctx context.Context, a provider.Actor, env, command []st
 	})}, nil
 }
 
-// keepAwake stops E2B from suspending a sandbox under a command that takes long.
+// keepAwake stops E2B from pausing a sandbox under a command that takes long.
 // A plan's own limit still applies, so failing is fine.
 func (e *Provider) keepAwake(ctx context.Context, id string) {
 	for {

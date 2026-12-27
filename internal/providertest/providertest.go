@@ -156,14 +156,14 @@ func CheckLifecycle(t *testing.T, c *cli.Commands, f *Cloud, out *bytes.Buffer, 
 			t.Fatal(err, out)
 		}
 	}
-	if got := states(); got != "web-1=suspended web-2=suspended " {
+	if got := states(); got != "web-1=paused web-2=paused " {
 		t.Fatal(got)
 	}
 	s.Name = "web-1"
 	if err := c.Create(ctx, s); err == nil || !strings.Contains(out.String(), "web-1  already exists") {
 		t.Fatal(err, out)
 	}
-	if _, err := c.Started(ctx, "web-1"); err != nil || states() != "web-1=running web-2=suspended " {
+	if _, err := c.Started(ctx, "web-1"); err != nil || states() != "web-1=running web-2=paused " {
 		t.Fatal(err, out, states())
 	}
 	out.Reset()
@@ -173,7 +173,7 @@ func CheckLifecycle(t *testing.T, c *cli.Commands, f *Cloud, out *bytes.Buffer, 
 	if err := c.Exec(ctx, "web-2", nil, []string{"sh", "-c", "exit 4"}); err == nil || err.Error() != "exit code 4" || states() != "web-1=running web-2=running " {
 		t.Fatal(err, out, states())
 	}
-	if err := c.Suspend(ctx, []string{"web-*"}); err != nil || states() != "web-1=suspended web-2=suspended " {
+	if err := c.Pause(ctx, []string{"web-*"}); err != nil || states() != "web-1=paused web-2=paused " {
 		t.Fatal(err, out, states())
 	}
 	if _, err := c.One(ctx, "nope"); err == nil || !strings.Contains(err.Error(), "no actor named") {

@@ -25,11 +25,11 @@ func (c *Commands) Tag(ctx context.Context, name, tag string) error {
 		return err
 	}
 	switch a.State {
-	case provider.StateSuspended:
+	case provider.StatePaused:
 	case provider.StateCrashed:
 		return fmt.Errorf("%s has crashed; doze revert %s rolls it back to its last snapshot, which can be tagged", name, name)
 	default:
-		return fmt.Errorf("%s is %s; run doze suspend %s first", name, a.State, name)
+		return fmt.Errorf("%s is %s; run doze pause %s first", name, a.State, name)
 	}
 	if err := t.CreateTag(ctx, name, tag); err != nil {
 		return errors.New(reason(err))
@@ -84,7 +84,7 @@ func (c *Commands) DeleteTags(ctx context.Context, names []string) error {
 	})
 }
 
-// Revert leaves actors suspended at their last snapshot.
+// Revert leaves actors paused at their last snapshot.
 func (c *Commands) Revert(ctx context.Context, args []string, yes bool, confirm func(string) (bool, error)) error {
 	r, err := provider.As[provider.Reverter](c.Provider, "revert")
 	if err != nil {
@@ -108,6 +108,6 @@ func (c *Commands) Revert(ctx context.Context, args []string, yes bool, confirm 
 		if err == nil && !changed {
 			return "already at its last snapshot", nil
 		}
-		return "reverted and suspended", err
+		return "reverted and paused", err
 	})
 }
