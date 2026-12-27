@@ -52,7 +52,7 @@ func TestLogRecords(t *testing.T) {
 func TestLogsMergeWorkersInOrder(t *testing.T) {
 	c, f, out := setup(map[string]ateapipb.ActorState{"a": suspended})
 	f.pods = []string{"w1", "w2"}
-	c.podLogs = func(_ context.Context, p pod, _ time.Time, _ bool) (io.ReadCloser, error) {
+	c.provider.(*substrateProvider).podLogs = func(_ context.Context, p pod, _ time.Time, _ bool) (io.ReadCloser, error) {
 		line := func(sec int, s string) string {
 			return time.Unix(int64(sec), 0).UTC().Format(time.RFC3339Nano) + ` {"labels":{"ate.actor.container.name":"main","ate.actor.uid":"uid-a"},"message":"` + s + `","time":"x"}` + "\n"
 		}

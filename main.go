@@ -187,8 +187,8 @@ func run(ctx context.Context, args []string) error {
 	}
 	defer conn.Close()
 	c := &commands{
-		api:      &substrate{control: ateapipb.NewControlClient(conn), atespace: atespace},
-		atespace: atespace, out: os.Stdout, errOut: os.Stderr, podLogs: k.logs,
+		provider: newSubstrateProvider(ateapipb.NewControlClient(conn), atespace, k),
+		atespace: atespace, out: os.Stdout, errOut: os.Stderr,
 	}
 	switch cmd {
 	case "create":
@@ -198,7 +198,7 @@ func run(ctx context.Context, args []string) error {
 	case "logs":
 		return c.logs(ctx, rest[0], follow, tail)
 	case "exec":
-		return c.exec(ctx, k, rest[0], env, rest[1:])
+		return c.exec(ctx, rest[0], env, rest[1:])
 	case "suspend":
 		return c.suspend(ctx, rest)
 	case "resume":

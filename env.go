@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"os"
 	"slices"
@@ -33,28 +32,6 @@ func parseEnv(args []string) ([]string, error) {
 		env = append(env, arg)
 	}
 	return env, nil
-}
-
-// losesState reports whether an actor has saved state that restarting its
-// program would lose. An actor that was never suspended has nothing but the
-// snapshot Substrate warms up for its template, and volumes survive restarts.
-func losesState(a *ateapipb.Actor) bool {
-	return slices.ContainsFunc(a.GetStatus().GetSnapshots(), func(s *ateapipb.Snapshot) bool {
-		own := s.GetOwner() == ateapipb.SnapshotOwner_SNAPSHOT_OWNER_ACTOR || a.GetSourceTag() != nil
-		return own && s.GetFidelity() != ateapipb.SnapshotFidelity_SNAPSHOT_FIDELITY_VOLUMES
-	})
-}
-
-// setEnv changes the variables a suspended actor's program starts with.
-func (c *commands) setEnv(ctx context.Context, name string, env []string) error {
-	a, err := c.api.Get(ctx, name) // again, for its latest version
-	if err != nil {
-		return err
-	}
-	if losesState(a) {
-		return errors.New("has saved state, and --env would restart its program and lose everything outside /workspace; use doze exec --env instead, or set it on a new actor's first resume")
-	}
-	return c.api.SetEnv(ctx, a, env)
 }
 
 // SetEnv moves an actor to a copy of its template with env added, because

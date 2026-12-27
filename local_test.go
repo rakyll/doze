@@ -44,8 +44,8 @@ func TestHost(t *testing.T) {
 
 func TestAwake(t *testing.T) {
 	in := func(space string, a *ateapipb.Actor) *ateapipb.Actor { a.Metadata.Atespace = space; return a }
-	got := awake([]*ateapipb.Actor{in("x", actor("a", running)), in("y", actor("b", running)), in("x", actor("c", suspended)), in("x", actor("d", crashed)),
-		in("x", actor("9ab174c5-a86d-4e14-9c30-505f361237a5", running))})
+	got := awake([]*ateapipb.Actor{in("x", ateActor("a", running)), in("y", ateActor("b", running)), in("x", ateActor("c", suspended)), in("x", ateActor("d", crashed)),
+		in("x", ateActor("9ab174c5-a86d-4e14-9c30-505f361237a5", running))})
 	if want := map[string][]string{"x": {"a"}, "y": {"b"}}; !reflect.DeepEqual(got, want) {
 		t.Fatal(got)
 	}

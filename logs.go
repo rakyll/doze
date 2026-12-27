@@ -109,37 +109,23 @@ func (r *logReader) parse(record string) (l logLine, ok bool) {
 	return logLine{text: string(b) + end}, true
 }
 
-func (c *commands) printLine(l logLine) {
-	if l.note {
-		io.WriteString(c.errOut, l.text)
-	} else {
-		io.WriteString(c.out, l.text)
+func printLines(out, errOut io.Writer) func(logLine) {
+	return func(l logLine) {
+		if l.note {
+			io.WriteString(errOut, l.text)
+		} else {
+			io.WriteString(out, l.text)
+		}
 	}
 }
 
-func (c *commands) one(ctx context.Context, name string) (*ateapipb.Actor, error) {
-	a, err := c.api.Get(ctx, name)
-	if status.Code(err) == codes.NotFound {
-		return nil, fmt.Errorf("no actor named %q in %s", name, c.atespace)
-	}
-	return a, err
-}
-
-func workerPod(a *ateapipb.Actor) (pod, bool) {
-	w := a.GetStatus().GetWorkerAssignment()
-	return pod{w.GetWorkerNamespace(), w.GetWorkerPod()}, a.GetStatus().GetState() == ateapipb.ActorState_ACTOR_STATE_RUNNING && w.GetWorkerPod() != ""
-}
-
-func (c *commands) logs(ctx context.Context, name string, follow bool, tail int) error {
-	a, err := c.one(ctx, name)
+func (sp *substrateProvider) Logs(ctx context.Context, of actor, follow bool, tail int, out, errOut io.Writer) error {
+	print := printLines(out, errOut)
+	workers, err := sp.api.Workers(ctx)
 	if err != nil {
 		return err
 	}
-	workers, err := c.api.Workers(ctx)
-	if err != nil {
-		return err
-	}
-	uid, created := a.GetMetadata().GetUid(), a.GetMetadata().GetCreateTime().AsTime()
+	name, uid, created := of.name, of.native.(*ateapipb.Actor).GetMetadata().GetUid(), of.created
 	readers := map[pod]*logReader{}
 	for _, w := range workers {
 		readers[pod{w.GetWorkerNamespace(), w.GetWorkerPod()}] = &logReader{uid: uid}
@@ -152,7 +138,7 @@ func (c *commands) logs(ctx context.Context, name string, follow bool, tail int)
 	for p, r := range readers {
 		g.Go(func() error {
 			var lines []logLine
-			in, err := c.podLogs(ctx, p, created, false)
+			in, err := sp.podLogs(ctx, p, created, false)
 			if err == nil {
 				err = r.read(in, func(l logLine) { lines = append(lines, l) })
 				if cerr := in.Close(); err == nil {
@@ -161,7 +147,7 @@ func (c *commands) logs(ctx context.Context, name string, follow bool, tail int)
 			}
 			found <- lines
 			if err != nil && ctx.Err() == nil {
-				fmt.Fprintln(c.errOut, "doze:", err) // a worker may be gone; show the rest
+				fmt.Fprintln(errOut, "doze:", err) // a worker may be gone; show the rest
 			}
 			return nil
 		})
@@ -177,7 +163,7 @@ func (c *commands) logs(ctx context.Context, name string, follow bool, tail int)
 		all = all[max(0, len(all)-tail):]
 	}
 	for _, l := range all {
-		c.printLine(l)
+		print(l)
 	}
 	if !follow {
 		return ctx.Err()
@@ -185,9 +171,9 @@ func (c *commands) logs(ctx context.Context, name string, follow bool, tail int)
 
 	// Then follow the actor from worker to worker.
 	for ctx.Err() == nil {
-		a, err := c.api.Get(ctx, name)
+		a, err := sp.api.Get(ctx, name)
 		if status.Code(err) == codes.NotFound || (err == nil && a.GetMetadata().GetUid() != uid) {
-			fmt.Fprintln(c.errOut, "[actor deleted]")
+			fmt.Fprintln(errOut, "[actor deleted]")
 			return nil
 		}
 		if err != nil {
@@ -206,7 +192,7 @@ func (c *commands) logs(ctx context.Context, name string, follow bool, tail int)
 			r = &logReader{uid: uid}
 			readers[p] = r
 		}
-		if err := c.followOn(ctx, name, p, r, created); err != nil && ctx.Err() == nil {
+		if err := sp.followOn(ctx, name, p, r, created, print); err != nil && ctx.Err() == nil {
 			return err
 		}
 	}
@@ -214,28 +200,28 @@ func (c *commands) logs(ctx context.Context, name string, follow bool, tail int)
 }
 
 // followOn streams one worker's log until the actor is no longer running there.
-func (c *commands) followOn(ctx context.Context, name string, p pod, r *logReader, created time.Time) error {
+func (sp *substrateProvider) followOn(ctx context.Context, name string, p pod, r *logReader, created time.Time, print func(logLine)) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	since := r.last
 	if since.IsZero() {
 		since = created
 	}
-	in, err := c.podLogs(ctx, p, since, true)
+	in, err := sp.podLogs(ctx, p, since, true)
 	if err != nil {
 		return err
 	}
 	go func() {
 		for ctx.Err() == nil {
 			sleep(ctx, time.Second)
-			a, err := c.api.Get(ctx, name)
+			a, err := sp.api.Get(ctx, name)
 			if now, ok := workerPod(a); status.Code(err) == codes.NotFound || (err == nil && (!ok || now != p)) {
 				sleep(ctx, time.Second) // let its last lines arrive
 				cancel()
 			}
 		}
 	}()
-	err = r.read(in, c.printLine)
+	err = r.read(in, print)
 	if cerr := in.Close(); cerr != nil {
 		return cerr
 	}

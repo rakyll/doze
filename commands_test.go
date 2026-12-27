@@ -49,11 +49,11 @@ func (f *fake) Workers(context.Context) (out []*ateapipb.Worker, _ error) {
 	}
 	return out, nil
 }
-func actor(name string, s ateapipb.ActorState) *ateapipb.Actor {
+func ateActor(name string, s ateapipb.ActorState) *ateapipb.Actor {
 	return &ateapipb.Actor{Metadata: &ateapipb.ResourceMetadata{Name: name, Uid: "uid-" + name}, Status: &ateapipb.ActorStatus{State: s}}
 }
 func (f *fake) actor(name string) *ateapipb.Actor {
-	a := actor(name, f.actors[name])
+	a := ateActor(name, f.actors[name])
 	if tag := f.from[name]; tag != "" {
 		a.SourceTag = &ateapipb.ObjectRef{Name: tag}
 		a.Status.Snapshots = []*ateapipb.Snapshot{{Owner: ateapipb.SnapshotOwner_SNAPSHOT_OWNER_TAG, DurableSnapshot: completed}}
@@ -110,7 +110,7 @@ func (f *fake) Delete(_ context.Context, name string) error {
 
 func setup(actors map[string]ateapipb.ActorState) (*commands, *fake, *bytes.Buffer) {
 	f, out := &fake{actors: actors}, &bytes.Buffer{}
-	return &commands{api: f, atespace: "t", out: out, errOut: out}, f, out
+	return &commands{provider: &substrateProvider{api: f, atespace: "t"}, atespace: "t", out: out, errOut: out}, f, out
 }
 
 func TestNames(t *testing.T) {
@@ -176,7 +176,7 @@ func TestExecResumes(t *testing.T) {
 			if err == nil || !strings.Contains(err.Error(), want) || f.actors[name] != was {
 				t.Errorf("%s: %v, now %s", name, err, f.actors[name])
 			}
-		} else if err != nil || a.GetStatus().GetState() != running || (out.Len() > 0) != (was != running) {
+		} else if err != nil || a.state != stateRunning || (out.Len() > 0) != (was != running) {
 			t.Errorf("%s: %v, %v, said %q", name, a, err, out)
 		}
 	}

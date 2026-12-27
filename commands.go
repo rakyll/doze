@@ -14,39 +14,15 @@ import (
 	"text/tabwriter"
 	"time"
 
-	ateapipb "go.ate.dev/substrate/api/ateapi/v1"
 	"golang.org/x/sync/errgroup"
 	"google.golang.org/grpc/status"
 	"k8s.io/apimachinery/pkg/api/resource"
 )
 
-// api is what the commands need from Substrate, within one atespace.
-type api interface {
-	Actors(ctx context.Context) ([]*ateapipb.Actor, error)
-	Templates(ctx context.Context) ([]*ateapipb.ActorTemplate, error)
-	Workers(ctx context.Context) ([]*ateapipb.Worker, error)
-	// EnsureTemplate returns the name of a template for spec. idle reports that
-	// the image has nothing to run, so the template just sleeps.
-	EnsureTemplate(ctx context.Context, spec createSpec) (name string, idle bool, err error)
-	Get(ctx context.Context, name string) (*ateapipb.Actor, error)
-	// Create starts from the snapshot in tag, unless that is empty.
-	Create(ctx context.Context, name, template, tag string) error
-	Resume(ctx context.Context, name string) error
-	Suspend(ctx context.Context, name string) error
-	Revert(ctx context.Context, name string) error
-	Delete(ctx context.Context, name string) error
-	// SetEnv makes a suspended actor start over with env added.
-	SetEnv(ctx context.Context, a *ateapipb.Actor, env []string) error
-	Tags(ctx context.Context) ([]*ateapipb.Tag, error)
-	CreateTag(ctx context.Context, actor, tag string) error
-	DeleteTag(ctx context.Context, tag string) error
-}
-
 type commands struct {
-	api         api
+	provider    provider
 	atespace    string
 	out, errOut io.Writer
-	podLogs     podLogs
 }
 
 type createSpec struct {
@@ -55,12 +31,6 @@ type createSpec struct {
 	count                          int
 	from                           string // a tag, instead of an image
 	resume                         bool   // start right after creating
-}
-
-var keeps = map[string]ateapipb.SnapshotFidelity{
-	"memory":  ateapipb.SnapshotFidelity_SNAPSHOT_FIDELITY_MEMORY,
-	"files":   ateapipb.SnapshotFidelity_SNAPSHOT_FIDELITY_ROOTFS,
-	"volumes": ateapipb.SnapshotFidelity_SNAPSHOT_FIDELITY_VOLUMES,
 }
 
 func (s createSpec) limits() (cpuMilli, memBytes int64) {
@@ -97,7 +67,7 @@ func (s createSpec) validate() error {
 		return fmt.Errorf("--cpu %q is not a CPU amount; try 500m or 2", s.cpu)
 	case mem <= 0:
 		return fmt.Errorf("--memory %q is not a memory amount; try 512Mi or 4Gi", s.memory)
-	case keeps[s.keep] == 0:
+	case !slices.Contains([]string{"memory", "files", "volumes"}, s.keep):
 		return fmt.Errorf("--keep %q must be memory, files or volumes", s.keep)
 	case s.name != "":
 		return validName("actor", s.name)
@@ -168,83 +138,32 @@ func (c *commands) each(ctx context.Context, names []string, fn func(ctx context
 	return nil
 }
 
-var uuid = regexp.MustCompile(`^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$`)
-
-// list returns the actors people started. Substrate briefly runs one of its own,
-// named with a UUID, to warm up each new template; those are left out.
-func (c *commands) list(ctx context.Context) ([]*ateapipb.Actor, error) {
-	actors, err := c.api.Actors(ctx)
-	return slices.DeleteFunc(actors, func(a *ateapipb.Actor) bool { return uuid.MatchString(a.GetMetadata().GetName()) }), err
-}
-
-// checkFits fails when no worker could ever hold the actor, even an empty one.
-func (c *commands) checkFits(ctx context.Context, cpu, mem int64) error {
-	workers, err := c.api.Workers(ctx)
-	if err != nil {
-		return err
-	}
-	var most *ateapipb.Worker
-	for _, w := range workers {
-		have := w.GetStatus().GetCapacity()
-		if have.GetCpuMillicores() == 0 || have.GetMemoryBytes() == 0 {
-			return nil // capacity not reported: let the scheduler decide
-		}
-		if have.GetCpuMillicores() >= cpu && have.GetMemoryBytes() >= mem {
-			return nil
-		}
-		if most == nil || have.GetCpuMillicores() > most.GetStatus().GetCapacity().GetCpuMillicores() {
-			most = w
-		}
-	}
-	if most == nil {
-		return errors.New("the cluster has no workers")
-	}
-	have := most.GetStatus().GetCapacity()
-	return fmt.Errorf("no worker can hold %s CPU and %s; the largest has %s CPU and %s", formatCPU(cpu), formatMemory(mem),
-		formatCPU(have.GetCpuMillicores()), formatMemory(have.GetMemoryBytes()))
-}
-
 // create leaves actors suspended unless s.resume is set.
 func (c *commands) create(ctx context.Context, s createSpec) error {
-	cpu, mem := s.limits()
-	tmpl := ""
-	if s.from != "" {
-		t, err := c.fromTag(ctx, s.from)
-		if err != nil {
-			return err
-		}
-		lim := t.GetResources().GetLimits()
-		tmpl, cpu, mem = t.GetMetadata().GetName(), lim.GetCpuMillicores(), lim.GetMemoryBytes()
-	}
-	if err := c.checkFits(ctx, cpu, mem); err != nil {
-		return err
-	}
-	actors, err := c.list(ctx)
+	actors, err := c.provider.List(ctx)
 	if err != nil {
 		return err
 	}
 	taken := map[string]bool{}
 	for _, a := range actors {
-		taken[a.GetMetadata().GetName()] = true
+		taken[a.name] = true
 	}
 	names := s.names(taken)
 	if err := validName("actor", names[len(names)-1]); err != nil {
 		return err
 	}
-	idle := false
-	if s.from == "" {
-		if tmpl, idle, err = c.api.EnsureTemplate(ctx, s); err != nil {
-			return err
-		}
+	create, idle, err := c.provider.Prepare(ctx, s)
+	if err != nil {
+		return err
 	}
 	if idle {
 		fmt.Fprintf(c.errOut, "%s only starts a shell, so its actors will sit idle when resumed. Get in with doze exec, or run something with: doze create %s -- <command>\n", s.image, s.image)
 	}
 	return c.each(ctx, names, func(ctx context.Context, name string) (string, error) {
-		if err := c.api.Create(ctx, name, tmpl, s.from); err != nil || !s.resume {
+		if err := create(ctx, name); err != nil || !s.resume {
 			return "created", err
 		}
-		if err := c.api.Resume(ctx, name); err != nil {
+		if err := c.provider.Resume(ctx, name); err != nil {
 			return "", fmt.Errorf("was created, but could not be resumed: %s", reason(err))
 		}
 		return "running", nil
@@ -252,7 +171,7 @@ func (c *commands) create(ctx context.Context, s createSpec) error {
 }
 
 func (c *commands) ls(ctx context.Context) error {
-	actors, err := c.list(ctx)
+	actors, err := c.provider.List(ctx)
 	if err != nil {
 		return err
 	}
@@ -260,35 +179,20 @@ func (c *commands) ls(ctx context.Context) error {
 		fmt.Fprintf(c.errOut, "No actors in %s.\n", c.atespace)
 		return nil
 	}
-	tmpls, err := c.api.Templates(ctx)
-	if err != nil {
-		return err
-	}
-	byName := map[string]*ateapipb.ActorTemplate{}
-	for _, t := range tmpls {
-		byName[t.GetMetadata().GetName()] = t
-	}
-	slices.SortFunc(actors, func(a, b *ateapipb.Actor) int {
-		return strings.Compare(a.GetMetadata().GetName(), b.GetMetadata().GetName())
-	})
+	slices.SortFunc(actors, func(a, b actor) int { return strings.Compare(a.name, b.name) })
 	w := tabwriter.NewWriter(c.out, 0, 0, 2, ' ', 0)
 	fmt.Fprintln(w, "NAME\tSTATE\tIMAGE\tCPU\tMEMORY\tAGE")
 	for _, a := range actors {
-		image, cpu, mem := "-", "-", "-"
-		if t := byName[a.GetActorTemplate().GetName()]; t != nil {
-			if cs := t.GetContainers(); len(cs) > 0 {
-				image, _, _ = strings.Cut(cs[0].GetImage(), "@")
-			}
-			lim := t.GetResources().GetLimits()
-			cpu, mem = formatCPU(lim.GetCpuMillicores()), formatMemory(lim.GetMemoryBytes())
+		cpu, mem := "-", "-"
+		if a.cpuMilli > 0 {
+			cpu = formatCPU(a.cpuMilli)
 		}
-		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\n", a.GetMetadata().GetName(), state(a), image, cpu, mem, age(time.Since(a.GetMetadata().GetCreateTime().AsTime())))
+		if a.memBytes > 0 {
+			mem = formatMemory(a.memBytes)
+		}
+		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\n", a.name, a.state, cmp.Or(a.image, "-"), cpu, mem, age(time.Since(a.created)))
 	}
 	return w.Flush()
-}
-
-func state(a *ateapipb.Actor) string {
-	return strings.ToLower(strings.TrimPrefix(a.GetStatus().GetState().String(), "ACTOR_STATE_"))
 }
 
 func age(d time.Duration) string {
@@ -305,14 +209,14 @@ func age(d time.Duration) string {
 
 // find resolves names and patterns against live actors. It fails before
 // anything is changed if one of them matches nothing.
-func (c *commands) find(ctx context.Context, args []string) (names []string, byName map[string]*ateapipb.Actor, pattern bool, err error) {
-	actors, err := c.list(ctx)
+func (c *commands) find(ctx context.Context, args []string) (names []string, byName map[string]actor, pattern bool, err error) {
+	actors, err := c.provider.List(ctx)
 	if err != nil {
 		return nil, nil, false, err
 	}
-	byName = map[string]*ateapipb.Actor{}
+	byName = map[string]actor{}
 	for _, a := range actors {
-		byName[a.GetMetadata().GetName()] = a
+		byName[a.name] = a
 	}
 	for _, arg := range args {
 		pattern = pattern || strings.ContainsAny(arg, "*?[")
@@ -341,17 +245,17 @@ func (c *commands) suspend(ctx context.Context, args []string) error {
 		return err
 	}
 	return c.each(ctx, names, func(ctx context.Context, name string) (string, error) {
-		switch actors[name].GetStatus().GetState() {
-		case ateapipb.ActorState_ACTOR_STATE_SUSPENDED:
+		switch actors[name].state {
+		case stateSuspended:
 			return "already suspended", nil
-		case ateapipb.ActorState_ACTOR_STATE_CRASHED:
+		case stateCrashed:
 			return "", errors.New("has crashed, so there is nothing to suspend")
 		}
-		err := c.api.Suspend(ctx, name)
+		err := c.provider.Suspend(ctx, name)
 		if err != nil {
 			// Substrate still calls an actor running after its program has exited,
 			// then crashes it when there is no process left to save.
-			if a, gerr := c.api.Get(ctx, name); gerr == nil && a.GetStatus().GetState() == ateapipb.ActorState_ACTOR_STATE_CRASHED {
+			if a, gerr := c.provider.Get(ctx, name); gerr == nil && a.state == stateCrashed {
 				err = fmt.Errorf("could not be saved and has now crashed, most likely because its program had already exited (%s)", reason(err))
 			}
 		}
@@ -360,27 +264,33 @@ func (c *commands) suspend(ctx context.Context, args []string) error {
 }
 
 func (c *commands) resume(ctx context.Context, args []string, env []string) error {
+	var setter envSetter
+	if len(env) > 0 {
+		var err error
+		if setter, err = as[envSetter](c.provider, "resume --env"); err != nil {
+			return err
+		}
+	}
 	names, actors, _, err := c.find(ctx, args)
 	if err != nil {
 		return err
 	}
 	return c.each(ctx, names, func(ctx context.Context, name string) (string, error) {
-		st := actors[name].GetStatus()
-		switch st.GetState() {
-		case ateapipb.ActorState_ACTOR_STATE_RUNNING:
+		switch actors[name].state {
+		case stateRunning:
 			if len(env) > 0 {
 				return "", errors.New("is already running, so --env can't change it; use doze exec --env")
 			}
 			return "already running", nil
-		case ateapipb.ActorState_ACTOR_STATE_CRASHED:
-			return "", fmt.Errorf("has crashed (%s); doze revert %s rolls it back to its last snapshot, losing later changes", st.GetCrash().GetMessage(), name)
+		case stateCrashed:
+			return "", fmt.Errorf("has crashed (%s); doze revert %s rolls it back to its last snapshot, losing later changes", actors[name].crash, name)
 		}
 		if len(env) > 0 {
-			if err := c.setEnv(ctx, name, env); err != nil {
+			if err := setter.SetEnv(ctx, name, env); err != nil {
 				return "", err
 			}
 		}
-		return "running", c.api.Resume(ctx, name)
+		return "running", c.provider.Resume(ctx, name)
 	})
 }
 
@@ -399,6 +309,26 @@ func (c *commands) delete(ctx context.Context, args []string, yes bool, confirm 
 		}
 	}
 	return c.each(ctx, names, func(ctx context.Context, name string) (string, error) {
-		return "deleted", c.api.Delete(ctx, name)
+		return "deleted", c.provider.Delete(ctx, name)
 	})
+}
+
+func (c *commands) one(ctx context.Context, name string) (actor, error) {
+	a, err := c.provider.Get(ctx, name)
+	if errors.Is(err, errNotFound) {
+		return a, fmt.Errorf("no actor named %q in %s", name, c.atespace)
+	}
+	return a, err
+}
+
+func (c *commands) logs(ctx context.Context, name string, follow bool, tail int) error {
+	l, err := as[logger](c.provider, "logs")
+	if err != nil {
+		return err
+	}
+	a, err := c.one(ctx, name)
+	if err != nil {
+		return err
+	}
+	return l.Logs(ctx, a, follow, tail, c.out, c.errOut)
 }

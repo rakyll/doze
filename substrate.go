@@ -160,6 +160,12 @@ func (s *substrate) EnsureTemplate(ctx context.Context, spec createSpec) (_ stri
 	return t.GetMetadata().GetName(), idle, nil
 }
 
+var keeps = map[string]ateapipb.SnapshotFidelity{
+	"memory":  ateapipb.SnapshotFidelity_SNAPSHOT_FIDELITY_MEMORY,
+	"files":   ateapipb.SnapshotFidelity_SNAPSHOT_FIDELITY_ROOTFS,
+	"volumes": ateapipb.SnapshotFidelity_SNAPSHOT_FIDELITY_VOLUMES,
+}
+
 // template builds the ActorTemplate for spec, named by a hash of its content so
 // that actors with the same settings share one.
 func template(atespace, image string, spec createSpec) *ateapipb.ActorTemplate {

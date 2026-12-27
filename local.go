@@ -505,7 +505,7 @@ func (l *local) suspendAll(ctx context.Context) error {
 		return err
 	}
 	for atespace, names := range awake(all) {
-		c := &commands{api: &substrate{control: s.control, atespace: atespace}, atespace: atespace, out: l.log, errOut: l.log}
+		c := &commands{provider: newSubstrateProvider(s.control, atespace, k), atespace: atespace, out: l.log, errOut: l.log}
 		l.step("Suspending actors in %s", atespace)
 		if err := c.suspend(ctx, names); err != nil {
 			return err
