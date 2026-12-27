@@ -2,9 +2,9 @@
 
 <h1><img src="docs/doze.svg" alt="A sleeping dormouse, the doze mascot" width="96" align="absmiddle" /> doze</h1>
 
-**Pause and resume remote sandboxes from your terminal.**
+**Create, pause and resume remote sandboxes from your terminal.**
 
-A small CLI to manage resumable sandboxes across different providers: [Agent Substrate](https://github.com/agent-substrate/substrate), [E2B](https://e2b.dev), [Modal](https://modal.com), [Tensorlake](https://tensorlake.ai) and [Vercel Sandbox](https://vercel.com/docs/sandbox). It's perfect for autonomous agents to control the lifecycle of sandboxes without having to write new code.
+A small CLI to manage resumable sandboxes across different providers: [Agent Substrate](https://github.com/agent-substrate/substrate), [E2B](https://e2b.dev), [Modal](https://modal.com), [Tensorlake](https://tensorlake.ai) and [Vercel Sandbox](https://vercel.com/docs/sandbox). It's perfect for autonomous agents with bash access to control the lifecycle of sandboxes without having to write new code.
 
 </div>
 
