@@ -49,15 +49,9 @@ doze tag delete v1                     # delete a tag
 doze delete 'web-*'                    # delete, after asking
 ```
 
-`exec` and `cp` start a suspended actor, and leave it running. `cp` follows the rules of `cp -r`. It uses `sh` and `tar` in the actor, and `base64` to copy from it, so the image must have them. On Agent Substrate, both need gVisor workers.
+`exec` and `cp` start a suspended actor, and leave it running. `cp` follows the rules of `cp -r`. It uses `sh` and `tar` in the actor, and `base64` to copy from it, so the image must have them.
 
-By default, a suspend saves memory and files. On Agent Substrate, use `doze create --keep files` to save only files, or `--keep volumes` to save only `/workspace`.
-
-`doze` reaches Agent Substrate through a port-forward. To connect directly, set its address:
-
-```bash
-export SUBSTRATE_ENDPOINT=substrate.example.com:443
-```
+Run `doze help` for all the flags.
 
 ## Providers
 
@@ -71,21 +65,89 @@ Choose a provider with `DOZE_PROVIDER`, and give `doze` its credentials in the e
 | `modal` | `MODAL_TOKEN_ID`, `MODAL_TOKEN_SECRET` | files | after a day |
 | `vercel` | `VERCEL_TOKEN`, `VERCEL_TEAM_ID`, `VERCEL_PROJECT_ID` | files | after 45 minutes |
 
-For example:
+`create`, `ls`, `exec`, `cp`, `suspend` and `delete` work with all of them. Logs, tags and `revert` need Agent Substrate.
+
+### Agent Substrate
+
+You need a Kubernetes cluster with Agent Substrate on it; see its [installation guide](https://github.com/agent-substrate/substrate/blob/main/docs/guides/operator-install.md). `doze` uses the current context in your kubeconfig, or the one you pass with `--context`:
+
+```bash
+doze create golang:1.27 --name dev --resume
+doze exec dev -- go version
+```
+
+- By default, a suspend saves memory and files. Use `doze create --keep files` to save only files, or `--keep volumes` to save only `/workspace`.
+- `exec` and `cp` need gVisor workers.
+- `doze` connects through a port-forward. To connect directly, set the control API's address:
+
+  ```bash
+  export SUBSTRATE_ENDPOINT=substrate.example.com:443
+  ```
+
+### E2B
+
+Get an API key from the [E2B dashboard](https://e2b.dev/dashboard), then:
 
 ```bash
 export DOZE_PROVIDER=e2b
 export E2B_API_KEY=...
 doze create golang:1.27 --name dev --resume
+doze exec dev -- go version
 ```
 
-`create`, `ls`, `exec`, `cp`, `suspend` and `delete` work with all of them. Logs, tags and `revert` need Agent Substrate.
+- The first `create` from an image builds a template, which takes longer.
+- Private images aren't supported.
+- Actors need whole CPUs, and at least 128 MiB of memory.
+- For a deployment of your own, also set `E2B_DOMAIN`.
 
-Modal and Vercel Sandbox can't save running processes, so `create` needs `--keep files` there, and the actor's program starts over with every resume.
+### Tensorlake
 
-- **E2B**: the first `create` from an image builds a template, which takes longer. Private images aren't supported. For a deployment of your own, also set `E2B_DOMAIN`.
-- **Tensorlake**: the first `create` from an image imports it. Private images aren't supported. Actors need 1 to 8 GiB of memory for each CPU. `exec` passes output on line by line, as text, so prompts and binary output don't come through well.
-- **Modal**: uses persistent sandboxes, which Modal calls alpha. Programs run as root, whatever the image says. Private images aren't supported.
-- **Vercel Sandbox**: images must be in [Vercel's registry](https://vercel.com/docs/sandbox/concepts/images), such as `vercel/sandbox/node:24`. Vercel Sandbox doesn't run an image's own program, so pass one after `--`. Actors get 2 GiB of memory for each CPU. `exec` passes output on as text.
+Get an API key from [Tensorlake Cloud](https://cloud.tensorlake.ai), then:
 
-Run `doze help` for all the flags.
+```bash
+export DOZE_PROVIDER=tensorlake
+export TENSORLAKE_API_KEY=...
+doze create golang:1.27 --name dev --resume
+doze exec dev -- go version
+```
+
+- The first `create` from an image imports it, which takes longer.
+- Private images aren't supported.
+- Actors need 1 to 8 GiB of memory for each CPU.
+- `exec` passes output on line by line, as text, so prompts and binary output don't come through well.
+
+### Modal
+
+Create a token in your [Modal settings](https://modal.com/settings/tokens), then:
+
+```bash
+export DOZE_PROVIDER=modal
+export MODAL_TOKEN_ID=...
+export MODAL_TOKEN_SECRET=...
+doze create golang:1.27 --name dev --keep files --resume
+doze exec dev -- go version
+```
+
+- Modal can't save running processes, so `create` needs `--keep files`, and the actor's program starts over with every resume.
+- Programs run as root, whatever the image says.
+- Private images aren't supported.
+- `doze` uses Modal's [persistent sandboxes](https://modal.com/docs/guide/sandbox-persistence), which Modal calls alpha.
+
+### Vercel Sandbox
+
+Create an [access token](https://vercel.com/account/settings/tokens) for your team, and find the IDs of the team and of a project in their settings on Vercel. Then:
+
+```bash
+export DOZE_PROVIDER=vercel
+export VERCEL_TOKEN=...
+export VERCEL_TEAM_ID=team_...
+export VERCEL_PROJECT_ID=prj_...
+doze create vercel/sandbox/node:24 --name dev --keep files --resume
+doze exec dev -- node --version
+```
+
+- Images must be in [Vercel's registry](https://vercel.com/docs/sandbox/concepts/images): one of Vercel's own, as above, or one you pushed there.
+- Vercel Sandbox doesn't run an image's own program, so pass one after `--`. Without one, the actor sits idle, which is fine for `exec`.
+- It can't save running processes, so `create` needs `--keep files`, and the program starts over with every resume.
+- Actors need 1 CPU or an even number, and get 2 GiB of memory for each.
+- `exec` passes output on as text, so binary output doesn't come through well.
