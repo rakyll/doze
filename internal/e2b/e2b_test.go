@@ -259,10 +259,10 @@ func TestE2BLifecycle(t *testing.T) {
 		{"sandboxID": "elsewhere", "state": "running", "metadata": map[string]any{"doze-atespace": "u", "doze-name": "web-1"}}}
 	image := providertest.PushImage(t, v1.Config{Cmd: []string{"serve", "it's"}, Env: []string{"A=b=c"}, WorkingDir: "/srv"})
 	f.busy = 2
-	s := providertest.Spec(image, "web")
-	s.Count = 3
-	if err := c.Create(ctx, s); err != nil {
-		t.Fatal(err, out)
+	for _, name := range []string{"web-1", "web-2", "web-3"} {
+		if err := c.Create(ctx, providertest.Spec(image, name)); err != nil {
+			t.Fatal(err, out)
+		}
 	}
 	if f.state("web-2") != "paused" || f.state("web-3") != "paused" || len(f.builds) != 1 {
 		t.Fatal(f.sandboxes, f.builds)

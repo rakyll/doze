@@ -44,13 +44,15 @@ func TestTagNeedsASuspendedActor(t *testing.T) {
 func TestCreateFromTag(t *testing.T) {
 	c, f, out := setup(map[string]ateapipb.ActorState{"dev": suspended})
 	f.CreateTag(t.Context(), "dev", "v1")
-	if err := c.Create(t.Context(), provider.Spec{From: "v1", Count: 2}); err != nil {
-		t.Fatal(err, out)
+	for range 2 {
+		if err := c.Create(t.Context(), provider.Spec{From: "v1"}); err != nil {
+			t.Fatal(err, out)
+		}
 	}
 	if want := map[string]string{"v1-1": "v1", "v1-2": "v1"}; !reflect.DeepEqual(f.from, want) || f.actors["v1-1"] != suspended {
 		t.Fatal(f.from, f.actors)
 	}
-	if err := c.Create(t.Context(), provider.Spec{From: "typo", Count: 1}); err == nil || !strings.Contains(err.Error(), "no tag") {
+	if err := c.Create(t.Context(), provider.Spec{From: "typo"}); err == nil || !strings.Contains(err.Error(), "no tag") {
 		t.Fatal(err)
 	}
 }

@@ -31,9 +31,9 @@ doze resume dev
 ## Usage
 
 ```bash
-doze create nginx --name web -n 3      # create web-1, web-2 and web-3
+doze create nginx --name web-1         # create an actor
 doze create alpine -- sleep 1000       # run your own command
-doze create nginx --resume             # create an actor and start it right away
+doze create nginx --resume             # create one and start it right away
 doze resume 'web-*'                    # start them, or wake them up
 doze resume web-1 --env PORT=80        # set variables on an actor's first start
 doze ls                                # list actors
@@ -44,7 +44,7 @@ doze exec web-1 --env DEBUG=1 -- env   # with environment variables
 doze suspend 'web-*'                   # suspend everything that matches
 doze revert web-1                      # roll back to the last snapshot, for example after a crash; resume starts it again
 doze tag web-1 v1                      # save a suspended actor as a tag
-doze create --from v1 -n 3             # create v1-1, v1-2 and v1-3 from it
+doze create --from v1 --name web-2     # create an actor from it
 doze tag                               # list tags
 doze tag delete v1                     # delete a tag
 doze delete 'web-*'                    # delete, after asking

@@ -144,7 +144,7 @@ func (v *Provider) Prepare(ctx context.Context, s provider.Spec) (create func(co
 		return nil, false, fmt.Errorf("Vercel gives actors 2Gi of memory for each CPU, so --memory %s needs a higher --cpu", s.Memory)
 	}
 	if len(s.Command) == 0 {
-		fmt.Fprintf(v.log, "Vercel doesn't run an image's own program, so the actors will sit idle when resumed. Get in with doze exec, or run something with: doze create %s --keep files -- <command>\n", s.Image)
+		fmt.Fprintf(v.log, "Vercel doesn't run an image's own program, so the actor will sit idle when resumed. Get in with doze exec, or run something with: doze create %s --keep files -- <command>\n", s.Image)
 	}
 	return func(ctx context.Context, name string) error {
 		in := map[string]any{

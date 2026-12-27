@@ -2,7 +2,6 @@ package provider
 
 import (
 	"cmp"
-	"errors"
 	"fmt"
 	"path"
 	"regexp"
@@ -15,7 +14,6 @@ import (
 type Spec struct {
 	Image, Name, CPU, Memory, Keep string
 	Command                        []string
-	Count                          int
 	From                           string // a tag, instead of an image
 	Resume                         bool   // start right after creating
 }
@@ -49,8 +47,6 @@ func ValidName(kind, s string) error {
 func (s Spec) Validate() error {
 	cpu, mem := s.Limits() // zero when they don't parse
 	switch {
-	case s.Count < 1:
-		return errors.New("-n must be at least 1")
 	case cpu <= 0:
 		return fmt.Errorf("--cpu %q is not a CPU amount; try 500m or 2", s.CPU)
 	case mem <= 0:
@@ -65,28 +61,21 @@ func (s Spec) Validate() error {
 
 var notNameChar = regexp.MustCompile(`[^a-z0-9]+`)
 
-// Names picks actor names. An explicit name is used as is for one actor;
-// otherwise actors get the lowest free numbers: golang-1, golang-2.
-func (s Spec) Names(taken map[string]bool) []string {
-	base := s.Name
-	if base == "" {
-		ref, _, _ := strings.Cut(cmp.Or(s.From, s.Image), "@")
-		ref, _, _ = strings.Cut(path.Base(ref), ":")
-		base = strings.Trim(notNameChar.ReplaceAllString(strings.ToLower(ref), "-"), "-")
-		base = strings.TrimRight(base[:min(len(base), 50)], "-")
-		if base == "" {
-			base = "actor"
-		}
-	} else if s.Count == 1 {
-		return []string{base}
+// ActorName is the name to create the actor with: the explicit one, or else
+// one from the image or tag with the lowest free number, such as golang-1.
+func (s Spec) ActorName(taken map[string]bool) string {
+	if s.Name != "" {
+		return s.Name
 	}
-	var out []string
-	for i := 1; len(out) < s.Count; i++ {
+	ref, _, _ := strings.Cut(cmp.Or(s.From, s.Image), "@")
+	ref, _, _ = strings.Cut(path.Base(ref), ":")
+	base := strings.Trim(notNameChar.ReplaceAllString(strings.ToLower(ref), "-"), "-")
+	base = cmp.Or(strings.TrimRight(base[:min(len(base), 50)], "-"), "actor")
+	for i := 1; ; i++ {
 		if n := fmt.Sprintf("%s-%d", base, i); !taken[n] {
-			out = append(out, n)
+			return n
 		}
 	}
-	return out
 }
 
 // OnlyKeeps fails unless spec asks for what a provider can save.

@@ -23,9 +23,9 @@ import (
 const usage = `Manage resumable sandboxes, called actors, on Agent Substrate, E2B, Modal,
 Tensorlake and Vercel.
 
-  doze create <image> [--cpu 1] [--memory 1Gi] [--name web] [-n 3]
+  doze create <image> [--cpu 1] [--memory 1Gi] [--name web]
                      [--keep memory|files|volumes] [--resume] [-- command...]
-  doze create --from <tag> [--name web] [-n 3] [--resume]
+  doze create --from <tag> [--name web] [--resume]
   doze ls
   doze logs    <name> [-f] [--tail 20]
   doze exec    <name> [--env NAME=value] [-- command...]
@@ -107,8 +107,7 @@ func run(ctx context.Context, args []string) error {
 		fs.StringVar(&spec.Keep, "keep", "memory", "what survives a suspend: memory (files and running processes), files, or volumes (/workspace only)")
 		fs.StringVar(&spec.Name, "name", "", "actor name (default: from the image)")
 		fs.StringVar(&spec.From, "from", "", "start from a tag instead of an image, with its settings")
-		fs.IntVarP(&spec.Count, "count", "n", 1, "how many to create")
-		fs.BoolVar(&spec.Resume, "resume", false, "resume the actors right after creating them")
+		fs.BoolVar(&spec.Resume, "resume", false, "resume the actor right after creating it")
 	case "ls":
 	case "logs":
 		fs.BoolVarP(&follow, "follow", "f", false, "keep printing new output, through suspends and moves")

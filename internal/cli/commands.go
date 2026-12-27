@@ -62,7 +62,7 @@ func (c *Commands) each(ctx context.Context, names []string, fn func(ctx context
 	return nil
 }
 
-// Create leaves actors suspended unless s.resume is set.
+// Create leaves the actor suspended unless s.resume is set.
 func (c *Commands) Create(ctx context.Context, s provider.Spec) error {
 	actors, err := c.Provider.List(ctx)
 	if err != nil {
@@ -72,8 +72,8 @@ func (c *Commands) Create(ctx context.Context, s provider.Spec) error {
 	for _, a := range actors {
 		taken[a.Name] = true
 	}
-	names := s.Names(taken)
-	if err := provider.ValidName("actor", names[len(names)-1]); err != nil {
+	name := s.ActorName(taken)
+	if err := provider.ValidName("actor", name); err != nil {
 		return err
 	}
 	create, idle, err := c.Provider.Prepare(ctx, s)
@@ -81,9 +81,9 @@ func (c *Commands) Create(ctx context.Context, s provider.Spec) error {
 		return err
 	}
 	if idle {
-		fmt.Fprintf(c.ErrOut, "%s only starts a shell, so its actors will sit idle when resumed. Get in with doze exec, or run something with: doze create %s -- <command>\n", s.Image, s.Image)
+		fmt.Fprintf(c.ErrOut, "%s only starts a shell, so the actor will sit idle when resumed. Get in with doze exec, or run something with: doze create %s -- <command>\n", s.Image, s.Image)
 	}
-	return c.each(ctx, names, func(ctx context.Context, name string) (string, error) {
+	return c.each(ctx, []string{name}, func(ctx context.Context, name string) (string, error) {
 		if err := create(ctx, name); err != nil || !s.Resume {
 			return "created", err
 		}

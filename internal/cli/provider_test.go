@@ -57,7 +57,7 @@ func TestProviderWithoutExtras(t *testing.T) {
 	b, out := basic{}, &bytes.Buffer{}
 	c := &Commands{Provider: b, Atespace: "t", Out: out, ErrOut: out}
 	ctx := t.Context()
-	if err := c.Create(ctx, provider.Spec{Image: "x", Name: "a", Count: 1}); err != nil || b["a"] != provider.StateSuspended {
+	if err := c.Create(ctx, provider.Spec{Image: "x", Name: "a"}); err != nil || b["a"] != provider.StateSuspended {
 		t.Fatal(err, b)
 	}
 	var code provider.ExitCode

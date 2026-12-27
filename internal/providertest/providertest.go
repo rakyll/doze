@@ -50,7 +50,7 @@ func PushImage(t *testing.T, c v1.Config) string {
 }
 
 func Spec(image, name string) provider.Spec {
-	return provider.Spec{Image: image, Name: name, CPU: "1", Memory: "1Gi", Keep: "memory", Count: 1}
+	return provider.Spec{Image: image, Name: name, CPU: "1", Memory: "1Gi", Keep: "memory"}
 }
 
 // Sandbox is a sandbox at any of the fake providers below. They follow the
@@ -150,14 +150,15 @@ func CheckLifecycle(t *testing.T, c *cli.Commands, f *Cloud, out *bytes.Buffer, 
 		}
 		return said
 	}
-	s.Name, s.Count = "web", 2
-	if err := c.Create(ctx, s); err != nil {
-		t.Fatal(err, out)
+	for _, s.Name = range []string{"web-1", "web-2"} {
+		if err := c.Create(ctx, s); err != nil {
+			t.Fatal(err, out)
+		}
 	}
 	if got := states(); got != "web-1=suspended web-2=suspended " {
 		t.Fatal(got)
 	}
-	s.Name, s.Count = "web-1", 1
+	s.Name = "web-1"
 	if err := c.Create(ctx, s); err == nil || !strings.Contains(out.String(), "web-1  already exists") {
 		t.Fatal(err, out)
 	}

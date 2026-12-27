@@ -129,8 +129,10 @@ func setup(actors map[string]ateapipb.ActorState) (*cli.Commands, *fake, *bytes.
 
 func TestCreateDoesNotStart(t *testing.T) {
 	c, f, out := setup(map[string]ateapipb.ActorState{})
-	if err := c.Create(t.Context(), provider.Spec{Image: "x", CPU: "1", Memory: "1Gi", Count: 2}); err != nil {
-		t.Fatal(err, out)
+	for range 2 {
+		if err := c.Create(t.Context(), provider.Spec{Image: "x", CPU: "1", Memory: "1Gi"}); err != nil {
+			t.Fatal(err, out)
+		}
 	}
 	if want := map[string]ateapipb.ActorState{"x-1": suspended, "x-2": suspended}; !reflect.DeepEqual(f.actors, want) {
 		t.Fatal(f.actors)
@@ -140,7 +142,11 @@ func TestCreateDoesNotStart(t *testing.T) {
 func TestCreateResume(t *testing.T) {
 	c, f, out := setup(map[string]ateapipb.ActorState{"old": suspended})
 	f.stuck = "x-2"
-	err := c.Create(t.Context(), provider.Spec{Image: "x", CPU: "1", Memory: "1Gi", Count: 2, Resume: true})
+	s := provider.Spec{Image: "x", CPU: "1", Memory: "1Gi", Resume: true}
+	if err := c.Create(t.Context(), s); err != nil {
+		t.Fatal(err, out)
+	}
+	err := c.Create(t.Context(), s)
 	if err == nil || !strings.Contains(out.String(), "x-2  was created, but could not be resumed: no free worker") {
 		t.Fatal(err, out)
 	}
@@ -198,7 +204,7 @@ func TestResumeLeavesCrashed(t *testing.T) {
 
 func TestTooLargeCreatesNothing(t *testing.T) {
 	c, f, _ := setup(map[string]ateapipb.ActorState{})
-	err := c.Create(t.Context(), provider.Spec{Image: "x", CPU: "64", Memory: "1Gi", Count: 1})
+	err := c.Create(t.Context(), provider.Spec{Image: "x", CPU: "64", Memory: "1Gi"})
 	if err == nil || !strings.Contains(err.Error(), "largest has 4 CPU and 8Gi") || len(f.actors) != 0 {
 		t.Fatal(err)
 	}

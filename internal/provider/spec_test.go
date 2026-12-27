@@ -5,28 +5,27 @@ import (
 	"testing"
 )
 
-func TestNames(t *testing.T) {
+func TestActorName(t *testing.T) {
 	for _, tc := range []struct {
 		s    Spec
 		want string
 	}{
-		{Spec{Image: "golang:1.27", Count: 2}, "golang-1 golang-3"},
-		{Spec{Image: "localhost:5001/me/My_App@sha256:ab", Count: 1}, "my-app-1"},
-		{Spec{Image: "x", Name: "web", Count: 1}, "web"},
-		{Spec{Image: "x", Name: "web", Count: 2}, "web-1 web-2"},
+		{Spec{Image: "golang:1.27"}, "golang-2"},
+		{Spec{Image: "localhost:5001/me/My_App@sha256:ab"}, "my-app-1"},
+		{Spec{Image: "x", Name: "web"}, "web"},
 	} {
-		if got := strings.Join(tc.s.Names(map[string]bool{"golang-2": true}), " "); got != tc.want {
+		if got := tc.s.ActorName(map[string]bool{"golang-1": true, "golang-3": true}); got != tc.want {
 			t.Errorf("%+v: %s", tc.s, got)
 		}
 	}
 }
 
 func TestValidate(t *testing.T) {
-	ok := Spec{Image: "x", CPU: "500m", Memory: "512Mi", Keep: "files", Count: 1}
+	ok := Spec{Image: "x", CPU: "500m", Memory: "512Mi", Keep: "files"}
 	if err := ok.Validate(); err != nil {
 		t.Fatal(err)
 	}
-	for _, f := range []func(*Spec){func(s *Spec) { s.CPU = "lots" }, func(s *Spec) { s.Memory = "0" }, func(s *Spec) { s.Count = 0 }, func(s *Spec) { s.Keep = "all" }, func(s *Spec) { s.Name = "Bad_Name" }} {
+	for _, f := range []func(*Spec){func(s *Spec) { s.CPU = "lots" }, func(s *Spec) { s.Memory = "0" }, func(s *Spec) { s.Keep = "all" }, func(s *Spec) { s.Name = "Bad_Name" }} {
 		s := ok
 		f(&s)
 		if s.Validate() == nil {
