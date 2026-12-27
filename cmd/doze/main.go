@@ -11,7 +11,6 @@ import (
 
 	"github.com/rakyll/doze/internal/cli"
 	"github.com/rakyll/doze/internal/e2b"
-	"github.com/rakyll/doze/internal/local"
 	"github.com/rakyll/doze/internal/modal"
 	"github.com/rakyll/doze/internal/provider"
 	"github.com/rakyll/doze/internal/substrate"
@@ -37,7 +36,6 @@ Tensorlake and Vercel.
   doze tag     <name> <tag>     save a suspended actor as a tag
   doze tag                      list tags
   doze tag     delete <tag>...  delete tags
-  doze local   start|status|stop|delete   run a cluster on this computer
 
 create leaves actors suspended; resume, or create --resume, starts them. An
 actor runs its image's own program, or the command after --. Images that only
@@ -94,9 +92,6 @@ func run(ctx context.Context, args []string) error {
 		return nil
 	}
 	cmd := args[0]
-	if cmd == "local" {
-		return local.Run(ctx, args[1:])
-	}
 	atespace, kubeContext := "default", ""
 	fs := cli.NewFlags(cmd)
 	fs.StringVarP(&atespace, "atespace", "a", atespace, "atespace the actors live in")

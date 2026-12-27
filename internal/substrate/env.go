@@ -13,19 +13,19 @@ import (
 
 // SetEnv moves an actor to a copy of its template with env added, because
 // Substrate keeps variables in templates, and templates can't change.
-func (s *Control) SetEnv(ctx context.Context, a *ateapipb.Actor, env []string) error {
-	old, err := s.Control.GetActorTemplate(ctx, &ateapipb.GetActorTemplateRequest{ActorTemplate: a.GetActorTemplate()})
+func (s *controlAPI) SetEnv(ctx context.Context, a *ateapipb.Actor, env []string) error {
+	old, err := s.control.GetActorTemplate(ctx, &ateapipb.GetActorTemplateRequest{ActorTemplate: a.GetActorTemplate()})
 	if err != nil {
 		return err
 	}
 	t := withEnv(old, env)
-	_, err = s.Control.CreateActorTemplate(ctx, &ateapipb.CreateActorTemplateRequest{ActorTemplate: t})
+	_, err = s.control.CreateActorTemplate(ctx, &ateapipb.CreateActorTemplateRequest{ActorTemplate: t})
 	if err != nil && status.Code(err) != codes.AlreadyExists {
 		return err
 	}
 	a = proto.CloneOf(a)
 	a.ActorTemplate = &ateapipb.ObjectRef{Atespace: t.GetMetadata().GetAtespace(), Name: t.GetMetadata().GetName()}
-	_, err = s.Control.UpdateActor(ctx, &ateapipb.UpdateActorRequest{Actor: a})
+	_, err = s.control.UpdateActor(ctx, &ateapipb.UpdateActorRequest{Actor: a})
 	return err
 }
 

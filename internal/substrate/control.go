@@ -13,13 +13,13 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-// Control implements api with the control API, inside one atespace.
-type Control struct {
-	Control  ateapipb.ControlClient
+// controlAPI implements api with the control API, inside one atespace.
+type controlAPI struct {
+	control  ateapipb.ControlClient
 	atespace string
 }
 
-func (s *Control) ref(name string) *ateapipb.ObjectRef {
+func (s *controlAPI) ref(name string) *ateapipb.ObjectRef {
 	return &ateapipb.ObjectRef{Atespace: s.atespace, Name: name}
 }
 
@@ -39,32 +39,32 @@ func all[T any](page func(*ateapipb.ListOptions) ([]T, string, error)) (out []T,
 	}
 }
 
-func (s *Control) Actors(ctx context.Context) ([]*ateapipb.Actor, error) {
+func (s *controlAPI) Actors(ctx context.Context) ([]*ateapipb.Actor, error) {
 	return all(func(o *ateapipb.ListOptions) ([]*ateapipb.Actor, string, error) {
-		r, err := s.Control.ListActors(ctx, &ateapipb.ListActorsRequest{Atespace: s.atespace, Options: o})
+		r, err := s.control.ListActors(ctx, &ateapipb.ListActorsRequest{Atespace: s.atespace, Options: o})
 		return r.GetActors(), r.GetNextPageToken(), err
 	})
 }
 
-func (s *Control) Templates(ctx context.Context) ([]*ateapipb.ActorTemplate, error) {
+func (s *controlAPI) Templates(ctx context.Context) ([]*ateapipb.ActorTemplate, error) {
 	return all(func(o *ateapipb.ListOptions) ([]*ateapipb.ActorTemplate, string, error) {
-		r, err := s.Control.ListActorTemplates(ctx, &ateapipb.ListActorTemplatesRequest{Atespace: s.atespace, Options: o})
+		r, err := s.control.ListActorTemplates(ctx, &ateapipb.ListActorTemplatesRequest{Atespace: s.atespace, Options: o})
 		return r.GetActorTemplates(), r.GetNextPageToken(), err
 	})
 }
 
-func (s *Control) Workers(ctx context.Context) ([]*ateapipb.Worker, error) {
+func (s *controlAPI) Workers(ctx context.Context) ([]*ateapipb.Worker, error) {
 	return all(func(o *ateapipb.ListOptions) ([]*ateapipb.Worker, string, error) {
-		r, err := s.Control.ListWorkers(ctx, &ateapipb.ListWorkersRequest{Options: o})
+		r, err := s.control.ListWorkers(ctx, &ateapipb.ListWorkersRequest{Options: o})
 		return r.GetWorkers(), r.GetNextPageToken(), err
 	})
 }
 
-func (s *Control) Get(ctx context.Context, name string) (*ateapipb.Actor, error) {
-	return s.Control.GetActor(ctx, &ateapipb.GetActorRequest{Actor: s.ref(name)})
+func (s *controlAPI) Get(ctx context.Context, name string) (*ateapipb.Actor, error) {
+	return s.control.GetActor(ctx, &ateapipb.GetActorRequest{Actor: s.ref(name)})
 }
 
-func (s *Control) Create(ctx context.Context, name, template, tag string) error {
+func (s *controlAPI) Create(ctx context.Context, name, template, tag string) error {
 	a := &ateapipb.Actor{
 		Metadata:      &ateapipb.ResourceMetadata{Atespace: s.atespace, Name: name},
 		ActorTemplate: s.ref(template),
@@ -72,20 +72,20 @@ func (s *Control) Create(ctx context.Context, name, template, tag string) error 
 	if tag != "" {
 		a.SourceTag = s.ref(tag)
 	}
-	_, err := s.Control.CreateActor(ctx, &ateapipb.CreateActorRequest{Actor: a})
+	_, err := s.control.CreateActor(ctx, &ateapipb.CreateActorRequest{Actor: a})
 	return err
 }
 
-func (s *Control) Tags(ctx context.Context) ([]*ateapipb.Tag, error) {
+func (s *controlAPI) Tags(ctx context.Context) ([]*ateapipb.Tag, error) {
 	return all(func(o *ateapipb.ListOptions) ([]*ateapipb.Tag, string, error) {
-		r, err := s.Control.ListTags(ctx, &ateapipb.ListTagsRequest{Atespace: s.atespace, Options: o})
+		r, err := s.control.ListTags(ctx, &ateapipb.ListTagsRequest{Atespace: s.atespace, Options: o})
 		return r.GetTags(), r.GetNextPageToken(), err
 	})
 }
 
 // CreateTag returns once the tag has its own copy of the actor's snapshot.
-func (s *Control) CreateTag(ctx context.Context, actor, tag string) error {
-	_, err := s.Control.CreateTag(ctx, &ateapipb.CreateTagRequest{Tag: &ateapipb.Tag{
+func (s *controlAPI) CreateTag(ctx context.Context, actor, tag string) error {
+	_, err := s.control.CreateTag(ctx, &ateapipb.CreateTagRequest{Tag: &ateapipb.Tag{
 		Metadata:    &ateapipb.ResourceMetadata{Atespace: s.atespace, Name: tag},
 		Scope:       ateapipb.TagScope_TAG_SCOPE_ATESPACE,
 		SourceActor: s.ref(actor),
@@ -93,31 +93,31 @@ func (s *Control) CreateTag(ctx context.Context, actor, tag string) error {
 	return err
 }
 
-func (s *Control) DeleteTag(ctx context.Context, tag string) error {
-	_, err := s.Control.DeleteTag(ctx, &ateapipb.DeleteTagRequest{Tag: s.ref(tag)})
+func (s *controlAPI) DeleteTag(ctx context.Context, tag string) error {
+	_, err := s.control.DeleteTag(ctx, &ateapipb.DeleteTagRequest{Tag: s.ref(tag)})
 	return err
 }
 
-func (s *Control) Resume(ctx context.Context, name string) error {
-	_, err := s.Control.ResumeActor(ctx, &ateapipb.ResumeActorRequest{Actor: s.ref(name)})
+func (s *controlAPI) Resume(ctx context.Context, name string) error {
+	_, err := s.control.ResumeActor(ctx, &ateapipb.ResumeActorRequest{Actor: s.ref(name)})
 	return err
 }
 
 // Suspend returns once the snapshot is in durable storage.
-func (s *Control) Suspend(ctx context.Context, name string) error {
-	_, err := s.Control.SuspendActor(ctx, &ateapipb.SuspendActorRequest{Actor: s.ref(name),
+func (s *controlAPI) Suspend(ctx context.Context, name string) error {
+	_, err := s.control.SuspendActor(ctx, &ateapipb.SuspendActorRequest{Actor: s.ref(name),
 		Options: &ateapipb.SuspendOptions{Mode: ateapipb.DurabilityMode_DURABILITY_MODE_SYNCHRONOUS}})
 	return err
 }
 
-func (s *Control) Revert(ctx context.Context, name string) error {
-	_, err := s.Control.RevertActor(ctx, &ateapipb.RevertActorRequest{Actor: s.ref(name)})
+func (s *controlAPI) Revert(ctx context.Context, name string) error {
+	_, err := s.control.RevertActor(ctx, &ateapipb.RevertActorRequest{Actor: s.ref(name)})
 	return err
 }
 
 // Delete returns once the actor is gone.
-func (s *Control) Delete(ctx context.Context, name string) error {
-	_, err := s.Control.DeleteActor(ctx, &ateapipb.DeleteActorRequest{Actor: s.ref(name)})
+func (s *controlAPI) Delete(ctx context.Context, name string) error {
+	_, err := s.control.DeleteActor(ctx, &ateapipb.DeleteActorRequest{Actor: s.ref(name)})
 	for err == nil {
 		if _, err = s.Get(ctx, name); err == nil {
 			select {
@@ -135,7 +135,7 @@ func (s *Control) Delete(ctx context.Context, name string) error {
 
 // EnsureTemplate creates the atespace and the ActorTemplate for spec if they
 // don't exist yet, and returns the template's name.
-func (s *Control) EnsureTemplate(ctx context.Context, spec provider.Spec) (_ string, idle bool, err error) {
+func (s *controlAPI) EnsureTemplate(ctx context.Context, spec provider.Spec) (_ string, idle bool, err error) {
 	image, err := provider.Pin(ctx, spec.Image)
 	if err != nil {
 		return "", false, err
@@ -143,12 +143,12 @@ func (s *Control) EnsureTemplate(ctx context.Context, spec provider.Spec) (_ str
 	if len(spec.Command) == 0 && provider.OnlyShell(provider.ImageProgram(ctx, image)) {
 		idle, spec.Command = true, []string{"sleep", "infinity"}
 	}
-	_, err = s.Control.CreateAtespace(ctx, &ateapipb.CreateAtespaceRequest{Atespace: &ateapipb.Atespace{Metadata: &ateapipb.ResourceMetadata{Name: s.atespace}}})
+	_, err = s.control.CreateAtespace(ctx, &ateapipb.CreateAtespaceRequest{Atespace: &ateapipb.Atespace{Metadata: &ateapipb.ResourceMetadata{Name: s.atespace}}})
 	if err != nil && status.Code(err) != codes.AlreadyExists {
 		return "", false, err
 	}
 	t := template(s.atespace, image, spec)
-	_, err = s.Control.CreateActorTemplate(ctx, &ateapipb.CreateActorTemplateRequest{ActorTemplate: t})
+	_, err = s.control.CreateActorTemplate(ctx, &ateapipb.CreateActorTemplateRequest{ActorTemplate: t})
 	if err != nil && status.Code(err) != codes.AlreadyExists {
 		return "", false, err
 	}

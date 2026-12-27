@@ -36,7 +36,7 @@ import (
 	streaming "k8s.io/streaming/pkg/httpstream"
 )
 
-func PodReady(p corev1.Pod) bool {
+func podReady(p corev1.Pod) bool {
 	return slices.ContainsFunc(p.Status.Conditions, func(c corev1.PodCondition) bool {
 		return c.Type == corev1.PodReady && c.Status == corev1.ConditionTrue
 	})
@@ -88,9 +88,9 @@ func (k *Kube) token(ctx context.Context, namespace, account, audience string) (
 	return t.Status.Token, nil
 }
 
-// TrustBundles returns a list of ClusterTrustBundles as JSON, from the newest
+// trustBundles returns a list of ClustertrustBundles as JSON, from the newest
 // version of that API the cluster has.
-func (k *Kube) TrustBundles(ctx context.Context, selector string) (out []byte, err error) {
+func (k *Kube) trustBundles(ctx context.Context, selector string) (out []byte, err error) {
 	for _, version := range []string{"v1", "v1beta1", "v1alpha1"} {
 		out, err = k.Client.CoreV1().RESTClient().Get().
 			AbsPath("/apis/certificates.k8s.io", version, "clustertrustbundles").Param("labelSelector", selector).DoRaw(ctx)
@@ -139,10 +139,6 @@ func (k *Kube) exec(ctx context.Context, p Pod, command []string, stdin io.Reade
 	if err != nil {
 		return err
 	}
-	return k.ExecIn(ctx, p, container, command, stdin, stdout, stderr)
-}
-
-func (k *Kube) ExecIn(ctx context.Context, p Pod, container string, command []string, stdin io.Reader, stdout, stderr io.Writer) error {
 	url := k.Client.CoreV1().RESTClient().Post().Resource("pods").Namespace(p.Namespace).Name(p.Name).SubResource("exec").
 		VersionedParams(execOptions(container, command, stdin != nil), scheme.ParameterCodec).URL()
 	ws, err := remotecommand.NewWebSocketExecutor(k.Config, http.MethodGet, url.String())
@@ -228,7 +224,7 @@ func (k *Kube) backend(ctx context.Context, namespace, service string, port int3
 		return "", 0, err
 	}
 	for _, p := range pods.Items {
-		if !PodReady(p) || p.DeletionTimestamp != nil {
+		if !podReady(p) || p.DeletionTimestamp != nil {
 			continue
 		}
 		if target, ok := containerPort(p, svc.Spec.Ports[i]); ok {

@@ -53,15 +53,6 @@ func ParseExec(fs *flag.FlagSet, args []string) ([]string, error) {
 	return append([]string{name}, command...), nil
 }
 
-// Parse reports whether help was asked for, and so printed.
-func Parse(fs *flag.FlagSet, args []string) (help bool, err error) {
-	err = fs.Parse(args)
-	if errors.Is(err, flag.ErrHelp) {
-		return true, nil
-	}
-	return false, err
-}
-
 func NewFlags(cmd string) *flag.FlagSet {
 	return flag.NewFlagSet("doze "+cmd, flag.ContinueOnError)
 }

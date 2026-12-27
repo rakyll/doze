@@ -18,9 +18,9 @@ import (
 
 // Where Agent Substrate installs its control API, and who we call it as.
 const (
-	SystemNamespace = "ate-system"
-	ApiHost         = "api.ate-system.svc"
-	ClientAccount   = "ate-client"
+	systemNamespace = "ate-system"
+	apiHost         = "api.ate-system.svc"
+	clientAccount   = "ate-client"
 	trustSigner     = "servicedns.podcert.ate.dev/identity"
 )
 
@@ -58,11 +58,11 @@ func Connect(ctx context.Context, k *Kube, api string) (*grpc.ClientConn, error)
 	)
 	g, setup := errgroup.WithContext(ctx)
 	g.Go(func() (err error) {
-		token, err = k.token(setup, SystemNamespace, ClientAccount, ApiHost)
+		token, err = k.token(setup, systemNamespace, clientAccount, apiHost)
 		return
 	})
 	g.Go(func() error {
-		out, err := k.TrustBundles(setup, "podcert.ate.dev/canarying=live")
+		out, err := k.trustBundles(setup, "podcert.ate.dev/canarying=live")
 		if err != nil {
 			return err
 		}
@@ -73,7 +73,7 @@ func Connect(ctx context.Context, k *Kube, api string) (*grpc.ClientConn, error)
 		if api != "" {
 			addr, err = endpoint(api)
 		} else {
-			addr, err = k.forward(ctx, setup, SystemNamespace, "api", 443)
+			addr, err = k.forward(ctx, setup, systemNamespace, "api", 443)
 		}
 		return
 	})
@@ -81,8 +81,8 @@ func Connect(ctx context.Context, k *Kube, api string) (*grpc.ClientConn, error)
 		return nil, fmt.Errorf("connecting to Agent Substrate: %w", err)
 	}
 	return grpc.NewClient(addr,
-		grpc.WithTransportCredentials(credentials.NewTLS(&tls.Config{MinVersion: tls.VersionTLS12, RootCAs: roots, ServerName: ApiHost})),
-		grpc.WithAuthority(ApiHost),
+		grpc.WithTransportCredentials(credentials.NewTLS(&tls.Config{MinVersion: tls.VersionTLS12, RootCAs: roots, ServerName: apiHost})),
+		grpc.WithAuthority(apiHost),
 		grpc.WithPerRPCCredentials(bearer(token)),
 		grpc.WithDefaultServiceConfig(retryPolicy))
 }

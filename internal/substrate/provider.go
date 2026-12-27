@@ -59,7 +59,7 @@ var _ interface {
 } = (*Provider)(nil)
 
 func New(control ateapipb.ControlClient, atespace string, k *Kube) *Provider {
-	return &Provider{api: &Control{Control: control, atespace: atespace}, atespace: atespace, kube: k, podLogs: k.logs}
+	return &Provider{api: &controlAPI{control: control, atespace: atespace}, atespace: atespace, kube: k, podLogs: k.logs}
 }
 
 func (p *Provider) Name() string { return "Agent Substrate" }

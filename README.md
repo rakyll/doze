@@ -16,7 +16,7 @@ Give `doze` a container image and it creates a sandbox from it, called an actor.
 go install github.com/rakyll/doze/cmd/doze@latest
 ```
 
-Actors run on Agent Substrate by default, on the cluster in your kubeconfig. If you don't have one, `doze` can [run one on your computer](#local-cluster), or you can use [another provider](#providers).
+Actors run on Agent Substrate by default, on the cluster in your kubeconfig. You can also use [another provider](#providers).
 
 Create an actor, start it, put it to sleep, and wake it up:
 
@@ -86,18 +86,5 @@ Modal and Vercel can't save running processes, so `create` needs `--keep files` 
 - **Tensorlake**: the first `create` from an image imports it. Private images aren't supported. Actors need 1 to 8 GiB of memory for each CPU. `exec` passes output on line by line, as text, so prompts and binary output don't come through well.
 - **Modal**: uses persistent sandboxes, which Modal calls alpha. Programs run as root, whatever the image says. Private images aren't supported.
 - **Vercel**: images must be in [Vercel's registry](https://vercel.com/docs/sandbox/concepts/images), such as `vercel/sandbox/node:24`. Vercel doesn't run an image's own program, so pass one after `--`. Actors get 2 GiB of memory for each CPU. `exec` passes output on as text.
-
-## Local cluster
-
-For testing, `doze` can run Agent Substrate on your computer. All it needs is Docker or Podman, with at least 4 GB of memory (8 GB is better).
-
-```bash
-doze local start                       # create the cluster, or start it again
-doze local status                      # see whether it is healthy
-doze local stop                        # suspend running actors and stop it
-doze local delete                      # delete it and every actor in it
-```
-
-`start` makes the cluster your current Kubernetes context. The first time, it downloads about 2 GB.
 
 Run `doze help` for all the flags.
