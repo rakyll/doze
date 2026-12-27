@@ -126,6 +126,10 @@ func (k *kube) exec(ctx context.Context, p pod, command []string, stdin io.Reade
 	if err != nil {
 		return err
 	}
+	return k.execIn(ctx, p, container, command, stdin, stdout, stderr)
+}
+
+func (k *kube) execIn(ctx context.Context, p pod, container string, command []string, stdin io.Reader, stdout, stderr io.Writer) error {
 	url := k.client.CoreV1().RESTClient().Post().Resource("pods").Namespace(p.namespace).Name(p.name).SubResource("exec").
 		VersionedParams(execOptions(container, command, stdin != nil), scheme.ParameterCodec).URL()
 	ws, err := remotecommand.NewWebSocketExecutor(k.config, http.MethodGet, url.String())
@@ -211,10 +215,7 @@ func (k *kube) backend(ctx context.Context, namespace, service string, port int3
 		return "", 0, err
 	}
 	for _, p := range pods.Items {
-		ready := slices.ContainsFunc(p.Status.Conditions, func(c corev1.PodCondition) bool {
-			return c.Type == corev1.PodReady && c.Status == corev1.ConditionTrue
-		})
-		if !ready || p.DeletionTimestamp != nil {
+		if !podReady(p) || p.DeletionTimestamp != nil {
 			continue
 		}
 		if target, ok := containerPort(p, svc.Spec.Ports[i]); ok {

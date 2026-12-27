@@ -28,6 +28,7 @@ const usage = `Create, suspend, resume and delete actors on Agent Substrate.
   doze tag     <name> <tag>     save a suspended actor as a tag
   doze tag                      list tags
   doze tag     -d <tag>...      delete tags
+  doze local   start|status|stop|delete   run a cluster on this computer
 
 create leaves actors suspended; resume starts them. An actor runs its image's
 own program, or the command after --. Images that
@@ -65,6 +66,15 @@ func main() {
 	}
 }
 
+// parse reports whether help was asked for, and so printed.
+func parse(fs *flag.FlagSet, args []string) (help bool, err error) {
+	err = fs.Parse(args)
+	if errors.Is(err, flag.ErrHelp) {
+		return true, nil
+	}
+	return false, err
+}
+
 func newFlags(cmd string) *flag.FlagSet {
 	return flag.NewFlagSet("doze "+cmd, flag.ContinueOnError)
 }
@@ -75,6 +85,9 @@ func run(ctx context.Context, args []string) error {
 		return nil
 	}
 	cmd := args[0]
+	if cmd == "local" {
+		return runLocal(ctx, args[1:])
+	}
 	atespace, kubeContext := "default", ""
 	fs := newFlags(cmd)
 	fs.StringVarP(&atespace, "atespace", "a", atespace, "atespace the actors live in")
@@ -206,7 +219,7 @@ func run(ctx context.Context, args []string) error {
 func confirm(cluster string) func(string) (bool, error) {
 	return func(question string) (bool, error) {
 		if fi, err := os.Stdin.Stat(); err != nil || fi.Mode()&os.ModeCharDevice == 0 {
-			return false, errors.New("using a pattern here needs --yes when there is no terminal to ask on")
+			return false, errors.New("this needs --yes when there is no terminal to ask on")
 		}
 		fmt.Fprintf(os.Stderr, "%s on %s? [y/N] ", question, cluster)
 		var answer string

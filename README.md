@@ -12,7 +12,7 @@ Give `doze` a container image and it creates an actor from it. Resume the actor 
 
 ## Quick start
 
-You'll need an Agent Substrate cluster in your kubeconfig.
+You'll need an Agent Substrate cluster in your kubeconfig. If you don't have one, `doze` can [run one on your computer](#local-cluster).
 
 ```bash
 go install github.com/rakyll/doze@latest
@@ -57,5 +57,18 @@ By default, a suspend saves memory and files. Use `doze create --keep files` to 
 ```bash
 export SUBSTRATE_ENDPOINT=substrate.example.com:443
 ```
+
+## Local cluster
+
+For testing, `doze` can run Agent Substrate on your computer. All it needs is Docker or Podman, with at least 4 GB of memory (8 GB is better).
+
+```bash
+doze local start                       # create the cluster, or start it again
+doze local status                      # see whether it is healthy
+doze local stop                        # suspend running actors and stop it
+doze local delete                      # delete it and every actor in it
+```
+
+`start` makes the cluster your current Kubernetes context. The first time, it downloads about 2 GB.
 
 Run `doze help` for all the flags.
