@@ -21,12 +21,12 @@ const (
 type fake struct {
 	mu     sync.Mutex
 	actors map[string]ateapipb.ActorState
-	full   bool // no worker has room
 	pods   []string
 	exited bool // programs have exited, unnoticed
 	tags   []*ateapipb.Tag
 	from   map[string]string // the tag each actor was created from
 	own    map[string]bool   // actors with a snapshot of their own
+	env    map[string][]string
 }
 
 func (f *fake) set(name string, s ateapipb.ActorState) error {
@@ -51,23 +51,27 @@ func (f *fake) Workers(context.Context) (out []*ateapipb.Worker, _ error) {
 func actor(name string, s ateapipb.ActorState) *ateapipb.Actor {
 	return &ateapipb.Actor{Metadata: &ateapipb.ResourceMetadata{Name: name, Uid: "uid-" + name}, Status: &ateapipb.ActorStatus{State: s}}
 }
+func (f *fake) actor(name string) *ateapipb.Actor {
+	a := actor(name, f.actors[name])
+	if tag := f.from[name]; tag != "" {
+		a.SourceTag = &ateapipb.ObjectRef{Name: tag}
+		a.Status.Snapshots = []*ateapipb.Snapshot{{Owner: ateapipb.SnapshotOwner_SNAPSHOT_OWNER_TAG, DurableSnapshot: completed}}
+	}
+	if f.own[name] {
+		a.Status.Snapshots = []*ateapipb.Snapshot{{Owner: ateapipb.SnapshotOwner_SNAPSHOT_OWNER_ACTOR, DurableSnapshot: completed}}
+	}
+	return a
+}
 func (f *fake) Actors(context.Context) (out []*ateapipb.Actor, _ error) {
-	for n, s := range f.actors {
-		a := actor(n, s)
-		if tag := f.from[n]; tag != "" {
-			a.SourceTag = &ateapipb.ObjectRef{Name: tag}
-		}
-		if f.own[n] {
-			a.Status.Snapshots = []*ateapipb.Snapshot{{Owner: ateapipb.SnapshotOwner_SNAPSHOT_OWNER_ACTOR, DurableSnapshot: completed}}
-		}
-		out = append(out, a)
+	for n := range f.actors {
+		out = append(out, f.actor(n))
 	}
 	return out, nil
 }
 func (f *fake) Get(_ context.Context, name string) (*ateapipb.Actor, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return actor(name, f.actors[name]), nil
+	return f.actor(name), nil
 }
 func (f *fake) Create(_ context.Context, name, tmpl, tag string) error {
 	if tag != "" && tmpl != "tagged" {
@@ -83,9 +87,6 @@ func (f *fake) Create(_ context.Context, name, tmpl, tag string) error {
 	return nil
 }
 func (f *fake) Resume(_ context.Context, name string) error {
-	if f.full {
-		return errors.New("no capacity")
-	}
 	return f.set(name, running)
 }
 func (f *fake) Suspend(_ context.Context, name string) error {
@@ -138,12 +139,13 @@ func TestValidate(t *testing.T) {
 	}
 }
 
-func TestCreateReportsActorsThatDidNotStart(t *testing.T) {
+func TestCreateDoesNotStart(t *testing.T) {
 	c, f, out := setup(map[string]ateapipb.ActorState{})
-	f.full = true
-	err := c.create(t.Context(), createSpec{image: "x", cpu: "1", memory: "1Gi", count: 2})
-	if err == nil || !strings.Contains(out.String(), "x-1  was created but is not running") {
+	if err := c.create(t.Context(), createSpec{image: "x", cpu: "1", memory: "1Gi", count: 2}); err != nil {
 		t.Fatal(err, out)
+	}
+	if want := map[string]ateapipb.ActorState{"x-1": suspended, "x-2": suspended}; !reflect.DeepEqual(f.actors, want) {
+		t.Fatal(f.actors)
 	}
 }
 
@@ -172,10 +174,10 @@ func TestDeletePatternAsks(t *testing.T) {
 
 func TestResumeCrashedNeedsRevert(t *testing.T) {
 	c, f, out := setup(map[string]ateapipb.ActorState{"a": crashed})
-	if c.resume(t.Context(), []string{"a"}, false) == nil || f.actors["a"] != crashed || !strings.Contains(out.String(), "--revert") {
+	if c.resume(t.Context(), []string{"a"}, false, nil) == nil || f.actors["a"] != crashed || !strings.Contains(out.String(), "--revert") {
 		t.Fatal(out)
 	}
-	if err := c.resume(t.Context(), []string{"a"}, true); err != nil || f.actors["a"] != running {
+	if err := c.resume(t.Context(), []string{"a"}, true, nil); err != nil || f.actors["a"] != running {
 		t.Fatal(err)
 	}
 }

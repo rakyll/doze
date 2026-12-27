@@ -8,7 +8,7 @@ A small CLI to create, suspend, resume and delete [Agent Substrate](https://gith
 
 </div>
 
-Give `doze` a container image and it runs it as an actor. Suspend the actor when you don't need it, and resume it later with its files and running processes intact.
+Give `doze` a container image and it creates an actor from it. Resume the actor to start it, suspend it when you don't need it, and resume it again later with its files and running processes intact.
 
 ## Quick start
 
@@ -18,10 +18,11 @@ You'll need an Agent Substrate cluster in your kubeconfig.
 go install github.com/rakyll/doze@latest
 ```
 
-Create an actor, put it to sleep, and wake it up:
+Create an actor, start it, put it to sleep, and wake it up:
 
 ```bash
 doze create golang:1.27 --name dev
+doze resume dev
 doze exec dev -- go version
 doze suspend dev
 doze resume dev
@@ -32,10 +33,13 @@ doze resume dev
 ```bash
 doze create nginx --name web -n 3      # create web-1, web-2 and web-3
 doze create alpine -- sleep 1000       # run your own command
+doze resume 'web-*'                    # start them, or wake them up
+doze resume web-1 --env PORT=80        # set variables on an actor's first start
 doze ls                                # list actors
 doze logs web-1 -f                     # follow an actor's output
 doze exec web-1                        # open a shell (gVisor workers only)
 doze exec web-1 -- ls /workspace       # or run one command
+doze exec web-1 --env DEBUG=1 -- env   # with environment variables
 doze suspend 'web-*'                   # suspend everything that matches
 doze resume web-1 --revert             # roll a crashed actor back to its last snapshot and resume it
 doze revert web-1                      # roll back to the last snapshot and stay suspended

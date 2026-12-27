@@ -81,7 +81,7 @@ func (c *commands) listTags(ctx context.Context) error {
 }
 
 // deleteTags refuses to delete a tag that holds the only snapshot of an actor,
-// which is so until an actor created from it is first suspended.
+// which is so until an actor created from it has run and been suspended.
 func (c *commands) deleteTags(ctx context.Context, names []string) error {
 	tags, err := c.tags(ctx)
 	if err != nil {
@@ -109,7 +109,7 @@ func (c *commands) deleteTags(ctx context.Context, names []string) error {
 	return c.each(ctx, slices.Compact(names), func(ctx context.Context, name string) (string, error) {
 		if users := needs[name]; len(users) > 0 {
 			slices.Sort(users)
-			return "", fmt.Errorf("is the only snapshot of %s; suspend or delete them first", strings.Join(users, ", "))
+			return "", fmt.Errorf("is the only snapshot of %s; delete them, or resume and then suspend them, first", strings.Join(users, ", "))
 		}
 		return "deleted", c.api.DeleteTag(ctx, name)
 	})

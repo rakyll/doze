@@ -67,7 +67,7 @@ func TestExecNeverAsksForATerminal(t *testing.T) {
 	if execOptions("c", []string{"sh"}, true).TTY {
 		t.Fatal("a terminal would crash the actor")
 	}
-	for _, a := range inActor("u", "main", "T=1", []string{"sh"}) {
+	for _, a := range inActor("u", "main", []string{"T=1"}, []string{"sh"}) {
 		if a == "-t" || strings.HasPrefix(a, "-tty") || strings.HasPrefix(a, "--tty") {
 			t.Fatalf("%q would crash the actor", a)
 		}

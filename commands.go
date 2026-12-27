@@ -35,6 +35,8 @@ type api interface {
 	Suspend(ctx context.Context, name string) error
 	Revert(ctx context.Context, name string) error
 	Delete(ctx context.Context, name string) error
+	// SetEnv makes a suspended actor start over with env added.
+	SetEnv(ctx context.Context, a *ateapipb.Actor, env []string) error
 	Tags(ctx context.Context) ([]*ateapipb.Tag, error)
 	CreateTag(ctx context.Context, actor, tag string) error
 	DeleteTag(ctx context.Context, tag string) error
@@ -201,6 +203,7 @@ func (c *commands) checkFits(ctx context.Context, cpu, mem int64) error {
 		formatCPU(have.GetCpuMillicores()), formatMemory(have.GetMemoryBytes()))
 }
 
+// create leaves actors suspended; resume starts them.
 func (c *commands) create(ctx context.Context, s createSpec) error {
 	cpu, mem := s.limits()
 	tmpl := ""
@@ -234,16 +237,10 @@ func (c *commands) create(ctx context.Context, s createSpec) error {
 		}
 	}
 	if idle {
-		fmt.Fprintf(c.errOut, "%s only starts a shell, so its actors will sit idle. Get in with doze exec, or run something with: doze create %s -- <command>\n", s.image, s.image)
+		fmt.Fprintf(c.errOut, "%s only starts a shell, so its actors will sit idle when resumed. Get in with doze exec, or run something with: doze create %s -- <command>\n", s.image, s.image)
 	}
 	return c.each(ctx, names, func(ctx context.Context, name string) (string, error) {
-		if err := c.api.Create(ctx, name, tmpl, s.from); err != nil {
-			return "", err
-		}
-		if err := c.api.Resume(ctx, name); err != nil {
-			return "", fmt.Errorf("was created but is not running: %s", reason(err))
-		}
-		return "running", nil
+		return "created", c.api.Create(ctx, name, tmpl, s.from)
 	})
 }
 
@@ -355,7 +352,7 @@ func (c *commands) suspend(ctx context.Context, args []string) error {
 	})
 }
 
-func (c *commands) resume(ctx context.Context, args []string, revert bool) error {
+func (c *commands) resume(ctx context.Context, args []string, revert bool, env []string) error {
 	names, actors, _, err := c.find(ctx, args)
 	if err != nil {
 		return err
@@ -364,12 +361,20 @@ func (c *commands) resume(ctx context.Context, args []string, revert bool) error
 		st := actors[name].GetStatus()
 		switch st.GetState() {
 		case ateapipb.ActorState_ACTOR_STATE_RUNNING:
+			if len(env) > 0 {
+				return "", errors.New("is already running, so --env can't change it; use doze exec --env")
+			}
 			return "already running", nil
 		case ateapipb.ActorState_ACTOR_STATE_CRASHED:
 			if !revert {
 				return "", fmt.Errorf("has crashed (%s); --revert rolls it back to its last snapshot, losing later changes", st.GetCrash().GetMessage())
 			}
 			if err := c.api.Revert(ctx, name); err != nil {
+				return "", err
+			}
+		}
+		if len(env) > 0 {
+			if err := c.setEnv(ctx, name, env); err != nil {
 				return "", err
 			}
 		}

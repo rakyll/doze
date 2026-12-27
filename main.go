@@ -13,23 +13,24 @@ import (
 	ateapipb "go.ate.dev/substrate/api/ateapi/v1"
 )
 
-const usage = `Start, suspend, resume and delete actors on Agent Substrate.
+const usage = `Create, suspend, resume and delete actors on Agent Substrate.
 
   doze create <image> [--cpu 1] [--memory 1Gi] [--name web] [-n 3]
                      [--keep memory|files|volumes] [-- command...]
   doze create --from <tag> [--name web] [-n 3]
   doze ls
   doze logs    <name> [-f] [--tail 20]
-  doze exec    <name> [-- command...]
+  doze exec    <name> [--env NAME=value] [-- command...]
   doze suspend <name>...
-  doze resume  <name>... [--revert]
+  doze resume  <name>... [--revert] [--env NAME=value]
   doze revert  <name>... [--yes]
   doze delete  <name>... [--yes]
   doze tag     <name> <tag>     save a suspended actor as a tag
   doze tag                      list tags
   doze tag     -d <tag>...      delete tags
 
-An actor runs its image's own program, or the command after --. Images that
+create leaves actors suspended; resume starts them. An actor runs its image's
+own program, or the command after --. Images that
 only start a shell, such as alpine or golang, sit idle.
 With no command, exec opens a shell. suspend, resume, revert and delete accept
 patterns, such as 'web-*' (quote them).
@@ -39,7 +40,13 @@ leaves them suspended.
 Every command also takes:
   -a, --atespace <name>   where the actors live (default "default")
       --context <name>    Kubernetes context (default: the current one)
-With exec, put these before the actor's name.
+With exec, put flags before the command.
+
+--env can be repeated, and --env NAME copies the value from your environment.
+With exec it is for that command only. With resume the actor keeps it, but only
+actors that have no saved state yet, or keep only volumes, can take it: their
+program starts over. The values are stored in the actor's template, where
+others with access to the cluster may see them.
 
 Set SUBSTRATE_ENDPOINT to the control API's host:port to connect to it directly
 instead of through a port-forward.
@@ -58,6 +65,10 @@ func main() {
 	}
 }
 
+func newFlags(cmd string) *flag.FlagSet {
+	return flag.NewFlagSet("doze "+cmd, flag.ContinueOnError)
+}
+
 func run(ctx context.Context, args []string) error {
 	if len(args) == 0 || args[0] == "help" || args[0] == "-h" || args[0] == "--help" {
 		fmt.Print(usage)
@@ -65,12 +76,13 @@ func run(ctx context.Context, args []string) error {
 	}
 	cmd := args[0]
 	atespace, kubeContext := "default", ""
-	fs := flag.NewFlagSet("doze "+cmd, flag.ContinueOnError)
+	fs := newFlags(cmd)
 	fs.StringVarP(&atespace, "atespace", "a", atespace, "atespace the actors live in")
 	fs.StringVar(&kubeContext, "context", "", "Kubernetes context (default: the current one)")
 	var spec createSpec
 	var revert, yes, follow, deleteTag bool
 	var tail int
+	var env []string
 	switch cmd {
 	case "create":
 		fs.StringVar(&spec.cpu, "cpu", "1", "CPU limit, such as 500m or 2")
@@ -84,9 +96,10 @@ func run(ctx context.Context, args []string) error {
 		fs.BoolVarP(&follow, "follow", "f", false, "keep printing new output, through suspends and moves")
 		fs.IntVar(&tail, "tail", -1, "only the last lines so far (default: all)")
 	case "exec":
-		fs.SetInterspersed(false) // flags after the name belong to the command
+		fs.StringArrayVarP(&env, "env", "e", nil, "set a variable for the command, as NAME=value")
 	case "suspend":
 	case "resume":
+		fs.StringArrayVarP(&env, "env", "e", nil, "set a variable for the actor from now on, as NAME=value")
 		fs.BoolVar(&revert, "revert", false, "roll crashed actors back to their last snapshot, losing later changes")
 	case "revert", "delete":
 		fs.BoolVarP(&yes, "yes", "y", false, "don't ask before changing what a pattern matched")
@@ -95,13 +108,23 @@ func run(ctx context.Context, args []string) error {
 	default:
 		return fmt.Errorf("unknown command %q; run doze help", cmd)
 	}
-	if err := fs.Parse(args[1:]); err != nil {
+	var rest []string
+	var err error
+	if cmd == "exec" {
+		rest, err = parseExec(fs, args[1:])
+	} else {
+		err = fs.Parse(args[1:])
+		rest = fs.Args()
+	}
+	if err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return nil
 		}
 		return err
 	}
-	rest := fs.Args()
+	if env, err = parseEnv(env); err != nil {
+		return err
+	}
 	if i := fs.ArgsLenAtDash(); cmd == "create" && i >= 0 {
 		rest, spec.command = rest[:i], rest[i:]
 	}
@@ -159,15 +182,11 @@ func run(ctx context.Context, args []string) error {
 	case "logs":
 		return c.logs(ctx, rest[0], follow, tail)
 	case "exec":
-		command := rest[1:]
-		if len(command) > 0 && command[0] == "--" {
-			command = command[1:]
-		}
-		return c.exec(ctx, k, rest[0], command)
+		return c.exec(ctx, k, rest[0], env, rest[1:])
 	case "suspend":
 		return c.suspend(ctx, rest)
 	case "resume":
-		return c.resume(ctx, rest, revert)
+		return c.resume(ctx, rest, revert, env)
 	case "revert":
 		return c.revert(ctx, rest, yes, confirm(k.name))
 	case "tag":

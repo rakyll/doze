@@ -178,6 +178,10 @@ func template(atespace, image string, spec createSpec) *ateapipb.ActorTemplate {
 		SnapshotConfig: &ateapipb.SnapshotConfig{PreferredFidelity: keeps[spec.keep]},
 		Resources:      &ateapipb.ResourceRequirements{Limits: &ateapipb.Resources{CpuMillicores: cpu, MemoryBytes: mem}},
 	}
+	return nameByContent(t)
+}
+
+func nameByContent(t *ateapipb.ActorTemplate) *ateapipb.ActorTemplate {
 	b, _ := proto.MarshalOptions{Deterministic: true}.Marshal(t)
 	sum := sha256.Sum256(b)
 	t.Metadata.Name = "doze-" + hex.EncodeToString(sum[:8])

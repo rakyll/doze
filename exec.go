@@ -10,9 +10,11 @@ import (
 	"os/signal"
 	"path"
 	"strconv"
+	"strings"
 	"syscall"
 	"time"
 
+	flag "github.com/spf13/pflag"
 	ateapipb "go.ate.dev/substrate/api/ateapi/v1"
 	"golang.org/x/term"
 	"k8s.io/client-go/util/exec"
@@ -26,11 +28,11 @@ func (e exitCode) Error() string { return "exit code " + strconv.Itoa(int(e)) }
 // inActor returns the command for a worker pod that runs command in an actor.
 // The worker runs actors with gVisor's runsc, which can add a process to one, so
 // nothing has to be installed in the image.
-func inActor(uid, container, tag string, command []string) []string {
+func inActor(uid, container string, env, command []string) []string {
 	dir := "/var/lib/ate/actors/" + uid
 	args := []string{dir + "/sandbox-assets/gvisor/runsc", "-root", dir + "/runsc-state", "exec"}
-	if tag != "" {
-		args = append(args, "-env", tag)
+	for _, e := range env {
+		args = append(args, "-env", e)
 	}
 	return append(append(args, container), command...)
 }
@@ -40,7 +42,7 @@ func inActor(uid, container, tag string, command []string) []string {
 // don't match the ones inside the container.
 const signalScript = `for p in /proc/[0-9]*; do grep -q "$1" $p/environ 2>/dev/null && kill -$2 ${p#/proc/}; done; true`
 
-func (c *commands) exec(ctx context.Context, k *kube, name string, command []string) error {
+func (c *commands) exec(ctx context.Context, k *kube, name string, env, command []string) error {
 	a, err := c.one(ctx, name)
 	if err != nil {
 		return err
@@ -83,13 +85,15 @@ func (c *commands) exec(ctx context.Context, k *kube, name string, command []str
 	life, hangUp := context.WithCancel(context.Background())
 	defer hangUp()
 	done := make(chan error, 1)
-	go func() { done <- k.exec(life, p, inActor(uid, container, tag, command), os.Stdin, c.out, c.errOut) }()
+	go func() {
+		done <- k.exec(life, p, inActor(uid, container, append(env, tag), command), os.Stdin, c.out, c.errOut)
+	}()
 
 	send := func(sig string) error {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		var said bytes.Buffer
-		err := k.exec(ctx, p, inActor(uid, container, "", []string{"sh", "-c", signalScript, "sh", tag, sig}), nil, &said, &said)
+		err := k.exec(ctx, p, inActor(uid, container, nil, []string{"sh", "-c", signalScript, "sh", tag, sig}), nil, &said, &said)
 		if err != nil && said.Len() > 0 {
 			err = fmt.Errorf("%w: %s", err, bytes.TrimSpace(said.Bytes()))
 		}
@@ -126,3 +130,26 @@ func (c *commands) exec(ctx context.Context, k *kube, name string, command []str
 }
 
 var interactive = map[string]bool{"sh": true, "ash": true, "bash": true, "dash": true, "zsh": true}
+
+// parseExec allows doze's flags before the actor's name and right after it.
+// Everything from the command on belongs to the command.
+func parseExec(fs *flag.FlagSet, args []string) ([]string, error) {
+	fs.SetInterspersed(false)
+	if err := fs.Parse(args); err != nil {
+		return nil, err
+	}
+	rest := fs.Args()
+	if len(rest) < 2 {
+		return rest, nil
+	}
+	name, command := rest[0], rest[1:]
+	if command[0] == "--" {
+		command = command[1:]
+	} else if strings.HasPrefix(command[0], "-") {
+		if err := fs.Parse(command); err != nil {
+			return nil, err
+		}
+		command = fs.Args()
+	}
+	return append([]string{name}, command...), nil
+}
