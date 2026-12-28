@@ -27,6 +27,7 @@ Tensorlake and Vercel Sandbox.
                      [--keep rootfs|memory|workspace] [--resume] [-- command...]
   doze create --from <tag> [--name web] [--resume]
   doze ls
+  doze capacity [--cpu 1] [--memory 1Gi]   is there room for a new actor?
   doze exec    <name> [--env NAME=value] [-- command...]
   doze cp      <path> <name>:<path>   copy a file or directory to an actor
   doze cp      <name>:<path> <path>   or from it
@@ -38,6 +39,7 @@ Tensorlake and Vercel Sandbox.
 
 create leaves actors paused, unless it has --resume. exec and cp resume a
 paused actor first, and leave it running.
+capacity exits with 1 if there is no room now. It needs Agent Substrate.
 An actor runs its image's own program, or the command after --. Images that only
 start a shell, such as alpine or golang, sit idle.
 --keep is what a pause saves: rootfs (all files, the default), memory (all files
@@ -112,6 +114,10 @@ func run(ctx context.Context, args []string) error {
 		fs.StringVar(&spec.Name, "name", "", "actor name, or atespace/name (default: from the image)")
 		fs.StringVar(&spec.From, "from", "", "start from a tag instead of an image, with its settings")
 		fs.BoolVar(&spec.Resume, "resume", false, "resume the actor right after creating it")
+	case "capacity":
+		fs.StringVar(&spec.CPU, "cpu", "1", "CPU limit of the new actor, such as 500m or 2")
+		fs.StringVar(&spec.Memory, "memory", "1Gi", "memory limit of the new actor, such as 512Mi or 4Gi")
+		spec.Keep = "rootfs"
 	case "ls", "cp":
 	case "exec":
 		fs.StringArrayVarP(&env, "env", "e", nil, "set a variable for the command, as NAME=value")
@@ -162,9 +168,9 @@ func run(ctx context.Context, args []string) error {
 		return errors.New("tag takes an actor and a tag name, for example: doze tag dev v1")
 	case cmd == "create" && len(rest) != 1:
 		return errors.New("create takes one image, for example: doze create golang:1.27 --cpu 2 --memory 4Gi")
-	case cmd == "ls" && len(rest) != 0:
-		return errors.New("ls takes no arguments")
-	case cmd != "create" && cmd != "ls" && cmd != "tag" && len(rest) == 0:
+	case (cmd == "ls" || cmd == "capacity") && len(rest) != 0:
+		return fmt.Errorf("%s takes no arguments", cmd)
+	case cmd != "create" && cmd != "ls" && cmd != "capacity" && cmd != "tag" && len(rest) == 0:
 		return fmt.Errorf("%s needs at least one actor name", cmd)
 	}
 	atespace := provider.DefaultAtespace
@@ -188,6 +194,8 @@ func run(ctx context.Context, args []string) error {
 		if spec.From == "" {
 			spec.Image = rest[0]
 		}
+	}
+	if cmd == "create" || cmd == "capacity" {
 		if err := spec.Validate(); err != nil {
 			return err
 		}
@@ -207,6 +215,8 @@ func run(ctx context.Context, args []string) error {
 		return c.Create(ctx, spec)
 	case "ls":
 		return c.Ls(ctx)
+	case "capacity":
+		return c.Capacity(ctx, spec)
 	case "exec":
 		return c.Exec(ctx, rest[0], env, rest[1:])
 	case "cp":

@@ -33,7 +33,8 @@ type fake struct {
 	stuck     string            // an actor that can't be resumed
 	reverts   int
 	rescued   bool
-	elsewhere bool // another atespace has an actor
+	elsewhere bool               // another atespace has an actor
+	workers   []*ateapipb.Worker // instead of one that is empty
 }
 
 func (f *fake) set(name string, s ateapipb.ActorState) error {
@@ -53,6 +54,9 @@ func (f *fake) Templates(context.Context, string) ([]*ateapipb.ActorTemplate, er
 }
 
 func (f *fake) Workers(context.Context) ([]*ateapipb.Worker, error) {
+	if f.workers != nil {
+		return f.workers, nil
+	}
 	return []*ateapipb.Worker{{WorkerPod: "w", Status: &ateapipb.WorkerStatus{Capacity: &ateapipb.WorkerResources{CpuMillicores: 4000, MemoryBytes: 8 << 30}}}}, nil
 }
 
@@ -150,6 +154,55 @@ func TestCreateDoesNotStart(t *testing.T) {
 	}
 	if want := map[string]ateapipb.ActorState{"x-1": suspended, "x-2": suspended}; !reflect.DeepEqual(f.actors, want) {
 		t.Fatal(f.actors)
+	}
+}
+
+func TestCapacity(t *testing.T) {
+	worker := func(change func(*ateapipb.WorkerStatus)) *ateapipb.Worker {
+		s := &ateapipb.WorkerStatus{
+			State:           ateapipb.WorkerState_WORKER_STATE_ACTIVE,
+			RegisteredEpoch: 1,
+			SandboxClasses:  []*ateapipb.WorkerSandboxClass{{SandboxClass: "gvisor", DefaultRuntime: &ateapipb.WorkerSandboxRuntime{}}},
+			Capacity:        &ateapipb.WorkerResources{CpuMillicores: 4000, MemoryBytes: 8 << 30, Actors: 10},
+			Allocated:       &ateapipb.WorkerResources{CpuMillicores: 2000, MemoryBytes: 4 << 30, Actors: 2},
+		}
+		change(s)
+		return &ateapipb.Worker{Status: s}
+	}
+	overhead := func(fixed, perGiB int64) func(*ateapipb.WorkerStatus) {
+		return func(s *ateapipb.WorkerStatus) {
+			s.SandboxClasses[0].DefaultRuntime.ActorOverhead = &ateapipb.RuntimeOverhead{MemoryBytes: fixed, MemoryBytesPerGib: perGiB}
+		}
+	}
+	asIs := worker(func(*ateapipb.WorkerStatus) {})
+	draining := worker(func(s *ateapipb.WorkerStatus) { s.State = ateapipb.WorkerState_WORKER_STATE_DRAINING })
+	for name, tc := range map[string]struct {
+		cpu, mem string
+		workers  []*ateapipb.Worker
+		want     bool
+	}{
+		"exact fit":         {"2", "4Gi", []*ateapipb.Worker{asIs}, true},
+		"no workers":        {"1", "1Gi", []*ateapipb.Worker{}, false},
+		"too little CPU":    {"2100m", "1Gi", []*ateapipb.Worker{asIs}, false},
+		"too little memory": {"1", "5Gi", []*ateapipb.Worker{asIs}, false},
+		"only across two":   {"3", "1Gi", []*ateapipb.Worker{asIs, asIs}, false},
+		"second worker":     {"1", "1Gi", []*ateapipb.Worker{draining, asIs}, true},
+		"draining":          {"1", "1Gi", []*ateapipb.Worker{draining}, false},
+		"not registered":    {"1", "1Gi", []*ateapipb.Worker{worker(func(s *ateapipb.WorkerStatus) { s.RegisteredEpoch = 0 })}, false},
+		"no runtime yet":    {"1", "1Gi", []*ateapipb.Worker{worker(func(s *ateapipb.WorkerStatus) { s.SandboxClasses = nil })}, false},
+		"no actor slots":    {"1", "1Gi", []*ateapipb.Worker{worker(func(s *ateapipb.WorkerStatus) { s.Allocated.Actors = 10 })}, false},
+		"nothing allocated": {"4", "8Gi", []*ateapipb.Worker{worker(func(s *ateapipb.WorkerStatus) { s.Allocated = nil })}, true},
+		"fixed overhead":    {"1", "4Gi", []*ateapipb.Worker{worker(overhead(1, 0))}, false},
+		"overhead fits":     {"1", "3584Mi", []*ateapipb.Worker{worker(overhead(64<<20, 128<<20))}, true},
+		"overhead per GiB":  {"1", "3584Mi", []*ateapipb.Worker{worker(overhead(64<<20, 128<<20+1))}, false},
+	} {
+		c, f, out := setup(nil)
+		f.workers = tc.workers
+		err := c.Capacity(t.Context(), provider.Spec{CPU: tc.cpu, Memory: tc.mem})
+		if tc.want && (err != nil || !strings.HasPrefix(out.String(), "available")) ||
+			!tc.want && (err != provider.ExitCode(1) || !strings.HasPrefix(out.String(), "full")) {
+			t.Errorf("%s: %v, %s", name, err, out)
+		}
 	}
 }
 

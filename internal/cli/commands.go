@@ -123,6 +123,27 @@ func (c *Commands) Ls(ctx context.Context) error {
 	return w.Flush()
 }
 
+// Capacity says whether a new actor of the size in s could start now, and fails
+// with exit code 1 if not.
+func (c *Commands) Capacity(ctx context.Context, s provider.Spec) error {
+	p, err := provider.As[provider.Capacitor](c.Provider, "capacity")
+	if err != nil {
+		return err
+	}
+	cpu, mem := s.Limits()
+	ok, err := p.HasCapacity(ctx, cpu, mem)
+	if err != nil {
+		return err
+	}
+	size := fmt.Sprintf("%s CPU and %s of memory", provider.FormatCPU(cpu), provider.FormatMemory(mem))
+	if !ok {
+		fmt.Fprintf(c.Out, "full: no room now for an actor with %s\n", size)
+		return provider.ExitCode(1)
+	}
+	fmt.Fprintf(c.Out, "available: there is room for an actor with %s\n", size)
+	return nil
+}
+
 // compareNames sorts by atespace, with the default one first, and then by name.
 func compareNames(aSpace, a, bSpace, b string) int {
 	if aSpace != bSpace {

@@ -53,6 +53,11 @@ type Tagger interface {
 	DeleteTag(ctx context.Context, tag string) error
 }
 
+type Capacitor interface {
+	// HasCapacity reports whether a new actor of this size could start now.
+	HasCapacity(ctx context.Context, cpuMilli, memBytes int64) (bool, error)
+}
+
 var ErrNotFound = errors.New("not found")
 
 // As returns p as one of the optional interfaces. what describes it to people.

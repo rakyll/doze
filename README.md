@@ -34,6 +34,7 @@ doze create nginx --name web-1         # create an actor
 doze create alpine -- sleep 1000       # run your own command
 doze create nginx --resume             # create one and start it right away
 doze ls                                # list actors
+doze capacity --cpu 2 --memory 4Gi     # is there room for a new actor?
 doze exec web-1                        # open a shell, resuming the actor if needed
 doze exec web-1 -- ls /workspace       # or run one command
 doze exec web-1 --env DEBUG=1 -- env   # with environment variables
@@ -63,7 +64,7 @@ Choose a provider with `DOZE_PROVIDER`, and give `doze` its credentials in the e
 | [Modal](#modal) | `modal` | `MODAL_TOKEN_ID`, `MODAL_TOKEN_SECRET` | `rootfs` | after a day |
 | [Vercel Sandbox](#vercel-sandbox) | `vercel` | `VERCEL_TOKEN`, `VERCEL_TEAM_ID`, `VERCEL_PROJECT_ID` | `rootfs` | after 45 minutes |
 
-`create`, `ls`, `exec`, `cp`, `pause` and `delete` work with all of them. Tags need Agent Substrate.
+`create`, `ls`, `exec`, `cp`, `pause` and `delete` work with all of them. Tags and `capacity` need Agent Substrate.
 
 `doze create --keep` chooses what a pause saves:
 
@@ -86,6 +87,7 @@ doze exec dev -- go version
 
 - `exec` and `cp` only work on gVisor workers for now.
 - If an actor has crashed, `exec` and `cp` first take it back to its last snapshot, so changes since then are lost.
+- `doze capacity` says whether an actor of a given size could start now, by default one with 1 CPU and 1 GiB of memory. It prints `available` or `full`, and exits with 1 if there is no room. It doesn't reserve anything.
 - `doze` connects through a port-forward. To connect directly, set the control API's address:
 
   ```bash

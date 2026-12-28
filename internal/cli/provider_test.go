@@ -86,7 +86,8 @@ func TestProviderWithoutExtras(t *testing.T) {
 		t.Fatal(err, b)
 	}
 	for what, err := range map[string]error{
-		"tags": c.Tag(ctx, "a", "v1"),
+		"tags":     c.Tag(ctx, "a", "v1"),
+		"capacity": c.Capacity(ctx, provider.Spec{CPU: "1", Memory: "1Gi"}),
 	} {
 		if err == nil || err.Error() != "Basic doesn't support "+what {
 			t.Errorf("%s: %v", what, err)

@@ -54,6 +54,7 @@ type Provider struct {
 var _ interface {
 	provider.Provider
 	provider.Tagger
+	provider.Capacitor
 } = (*Provider)(nil)
 
 func New(control ateapipb.ControlClient, atespace string, k *Kube) *Provider {
@@ -184,6 +185,29 @@ func (p *Provider) checkFits(ctx context.Context, cpu, mem int64) error {
 	have := most.GetStatus().GetCapacity()
 	return fmt.Errorf("no worker can hold %s CPU and %s; the largest has %s CPU and %s", provider.FormatCPU(cpu), provider.FormatMemory(mem),
 		provider.FormatCPU(have.GetCpuMillicores()), provider.FormatMemory(have.GetMemoryBytes()))
+}
+
+// HasCapacity applies the rules of Substrate's scheduler for an actor without a
+// snapshot. The templates doze makes can use any worker.
+func (p *Provider) HasCapacity(ctx context.Context, cpu, mem int64) (bool, error) {
+	workers, err := p.api.Workers(ctx)
+	return slices.ContainsFunc(workers, func(w *ateapipb.Worker) bool { return hasRoom(w.GetStatus(), cpu, mem) }), err
+}
+
+func hasRoom(w *ateapipb.WorkerStatus, cpu, mem int64) bool {
+	if w.GetState() != ateapipb.WorkerState_WORKER_STATE_ACTIVE || w.GetRegisteredEpoch() == 0 || len(w.GetSandboxClasses()) == 0 {
+		return false // it takes no actors now
+	}
+	have, used := w.GetCapacity(), w.GetAllocated()
+	freeMem := have.GetMemoryBytes() - used.GetMemoryBytes()
+	if used.GetActors() >= have.GetActors() || cpu > have.GetCpuMillicores()-used.GetCpuMillicores() || mem > freeMem {
+		return false
+	}
+	// The runtime takes memory too, some of it for each GiB of the actor's.
+	o := w.GetSandboxClasses()[0].GetDefaultRuntime().GetActorOverhead()
+	perGiB := o.GetMemoryBytesPerGib()
+	overhead := o.GetMemoryBytes() + (mem>>30)*perGiB + (mem%(1<<30))*perGiB>>30
+	return overhead <= freeMem-mem
 }
 
 func (p *Provider) Resume(ctx context.Context, name string) error {
