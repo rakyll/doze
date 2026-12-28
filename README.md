@@ -85,14 +85,9 @@ doze create golang:1.27 --name dev --resume
 doze exec dev -- go version
 ```
 
-- `exec` and `cp` only work on gVisor workers for now.
-- If an actor has crashed, `exec` and `cp` first take it back to its last snapshot, so changes since then are lost.
-- `doze capacity` says whether an actor of a given size could start now, by default one with 1 CPU and 1 GiB of memory. It prints `available` or `full`, and exits with 1 if there is no room. It doesn't reserve anything.
-- `doze` connects through a port-forward. To connect directly, set the control API's address:
-
-  ```bash
-  export SUBSTRATE_ENDPOINT=substrate.example.com:443
-  ```
+- `exec` and `cp` need gVisor workers.
+- Resuming a crashed actor takes it back to its last snapshot.
+- `doze capacity` exits with 1 if there is no room for a new actor. It doesn't reserve anything.
 
 #### Atespaces
 
@@ -108,6 +103,14 @@ doze ls                                # lists every atespace
 ```
 
 `doze ls` and `doze tag` list every atespace. Other commands work in one at a time.
+
+#### Connecting directly
+
+`doze` connects through a port-forward. To connect directly, set the control API's address:
+
+```bash
+export SUBSTRATE_ENDPOINT=substrate.example.com:443
+```
 
 ### E2B
 
