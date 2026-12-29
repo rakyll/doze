@@ -295,6 +295,32 @@ func checkCp(t *testing.T, c *cli.Commands) {
 	}
 }
 
+// CheckNetwork creates an actor with each kind of network policy. got returns
+// what the provider was asked for, for the actor with that name.
+func CheckNetwork(t *testing.T, c *cli.Commands, s provider.Spec, got func(name string) any, none, some, all string) {
+	t.Helper()
+	for name, tc := range map[string]struct {
+		network provider.Network
+		want    string
+	}{
+		"net-none": {provider.Network{}, none},
+		"net-some": {provider.Network{Hosts: []string{"*.b.com", "a.com"}}, some},
+		"net-all":  {provider.Network{Any: true}, all},
+	} {
+		s.Name, s.Network = name, tc.network
+		if err := c.Create(t.Context(), s); err != nil {
+			t.Fatal(err)
+		}
+		b, err := json.Marshal(got(name))
+		if err != nil || string(b) != tc.want {
+			t.Errorf("%s: %s %v", name, b, err)
+		}
+		if err := c.Delete(t.Context(), []string{name}, false, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 // CheckSizes checks a rounding of sizes, both written as CPU and memory.
 func CheckSizes(t *testing.T, size func(cpu, mem int64) (int64, int64), sizes map[string]string) {
 	t.Helper()

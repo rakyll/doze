@@ -148,6 +148,17 @@ func size(cpu, mem int64) (int64, int64) {
 	return cpus * 1000, cpus * 2 << 30
 }
 
+// network returns the policy for a new sandbox.
+func network(n provider.Network) map[string]any {
+	switch {
+	case n.Any:
+		return map[string]any{"mode": "allow-all"}
+	case len(n.Hosts) > 0:
+		return map[string]any{"mode": "custom", "allowedDomains": n.Hosts}
+	}
+	return map[string]any{"mode": "deny-all"}
+}
+
 func (v *Provider) Prepare(ctx context.Context, s provider.Spec) (create func(context.Context, string) error, idle bool, err error) {
 	if host, _, more := strings.Cut(s.Image, "/"); more && strings.ContainsAny(host, ".:") && host != registry {
 		return nil, false, fmt.Errorf("Vercel Sandbox only runs images from its own registry, %s, and %s is elsewhere; push it there first: https://vercel.com/docs/sandbox/concepts/images", registry, s.Image)
@@ -168,6 +179,7 @@ func (v *Provider) Prepare(ctx context.Context, s provider.Spec) (create func(co
 			"resources":          map[string]any{"vcpus": cpus, "memory": cpus * 2048},
 			"timeout":            life.Milliseconds(),
 			"persistent":         true,
+			"networkPolicy":      network(s.Network),
 			"snapshotExpiration": 0, // or Vercel Sandbox deletes the files after a while
 		}
 		if len(s.Command) > 0 {

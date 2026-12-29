@@ -271,6 +271,12 @@ func rename(all []provider.Actor, err error) ([]provider.Actor, error) {
 	return all, err
 }
 
+func TestNetwork(t *testing.T) {
+	c, f, _ := setup(t)
+	providertest.CheckNetwork(t, c, providertest.Spec(providertest.PushImage(t, v1.Config{}), ""), func(name string) any { return f.Sandboxes["doze-t--"+name].Create["network"] },
+		`{"allow_internet_access":false}`, `{"allow_internet_access":true,"allow_out":["*.b.com","a.com"]}`, `{"allow_internet_access":true}`)
+}
+
 func TestSize(t *testing.T) {
 	providertest.CheckSizes(t, size, map[string]string{"1 1Gi": "1 1Gi", "2 1Gi": "2 2Gi", "1 8Gi": "1 8Gi", "1 9Gi": "1125m 9Gi", "500m 256Mi": "500m 512Mi"})
 }

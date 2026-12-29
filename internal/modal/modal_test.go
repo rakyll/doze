@@ -129,7 +129,8 @@ func (f *fake) SxSandboxCreate(_ context.Context, r *pb.SxSandboxCreateRequest) 
 	if d.GetTimeoutSecs() != 86400 || d.GetIdleTimeoutSecs() != 86400 {
 		f.T.Error("Modal would pause this early", d)
 	}
-	s := &providertest.Sandbox{Id: "sx-" + d.GetName(), State: "running", Image: r.GetTags()[0].GetTagValue(), Program: d.GetEntrypointArgs(), Starts: 1}
+	s := &providertest.Sandbox{Id: "sx-" + d.GetName(), State: "running", Image: r.GetTags()[0].GetTagValue(), Program: d.GetEntrypointArgs(), Starts: 1,
+		Create: map[string]any{"policy": d.GetOutboundPolicy()}}
 	f.Sandboxes[d.GetName()] = s
 	return pb.SxSandboxCreateResponse_builder{SxId: s.Id, Sandbox: f.info(d.GetName(), s), Access: f.access(s)}.Build(), nil
 }
@@ -272,6 +273,17 @@ func TestModal(t *testing.T) {
 	}
 	f.Sandboxes["mine"] = &providertest.Sandbox{Id: "sx-mine", State: "running"} // has no tag
 	providertest.CheckLifecycle(t, c, f.Cloud, out, s, 1)
+}
+
+func TestNetwork(t *testing.T) {
+	c, f, _ := setup(t)
+	providertest.CheckNetwork(t, c, providertest.Spec(providertest.PushImage(t, v1.Config{}), ""), func(name string) any {
+		var routes []string
+		for _, r := range f.Sandboxes[name].Create["policy"].(*pb.OutboundPolicy).GetRoutes() {
+			routes = append(routes, strings.ReplaceAll(fmt.Sprint(r), " ", ""))
+		}
+		return routes
+	}, `["any:{redirect:{block:{}}}"]`, `["tls:{domains:\"*.b.com\"domains:\"a.com\"}","any:{redirect:{block:{}}}"]`, `null`)
 }
 
 func TestSize(t *testing.T) {

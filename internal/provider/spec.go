@@ -18,6 +18,7 @@ type Spec struct {
 	Command                  []string
 	From                     string // a tag, instead of an image
 	Resume                   bool   // start right after creating
+	Network                  Network
 }
 
 func (s Spec) Limits() (cpuMilli, memBytes int64) {

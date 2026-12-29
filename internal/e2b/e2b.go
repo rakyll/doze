@@ -186,7 +186,7 @@ func (e *Provider) Prepare(ctx context.Context, s provider.Spec) (create func(co
 		return nil, false, err
 	}
 	label, _, _ := strings.Cut(image, "@")
-	return func(ctx context.Context, name string) error { return e.create(ctx, name, template, label) }, idle, nil
+	return func(ctx context.Context, name string) error { return e.create(ctx, name, template, label, s.Network) }, idle, nil
 }
 
 // templateFor makes sandboxes behave like containers of the image, which E2B
@@ -276,9 +276,22 @@ func (e *Provider) ensureTemplate(ctx context.Context, b build, cpu, memoryMB in
 	return t.TemplateID, nil
 }
 
+// network returns the limits for a new sandbox, which keeps them when it is
+// resumed. Its public URLs are always closed; doze's own calls don't need them.
+func network(n provider.Network) map[string]any {
+	out := map[string]any{"allowPublicTraffic": false}
+	if !n.Any {
+		out["denyOut"] = []string{"0.0.0.0/0"}
+	}
+	if len(n.Hosts) > 0 {
+		out["allowOut"] = n.Hosts // which wins over denyOut
+	}
+	return out
+}
+
 // create starts a sandbox, since E2B can't make one that is paused, and then
 // pauses it.
-func (e *Provider) create(ctx context.Context, name, template, image string) error {
+func (e *Provider) create(ctx context.Context, name, template, image string, n provider.Network) error {
 	taken := errors.New("already exists")
 	if all, err := e.sandboxes(ctx, e.atespace, name); err != nil {
 		return err
@@ -288,6 +301,7 @@ func (e *Provider) create(ctx context.Context, name, template, image string) err
 	var s sandbox
 	if _, err := e.Call(ctx, "POST", "/v2/sandboxes", map[string]any{
 		"templateID": template,
+		"network":    network(n),
 		"timeout":    life,
 		"autoPause":  true, // or E2B deletes it when the time is up
 		"metadata":   map[string]string{spaceKey: e.atespace, nameKey: name, imageKey: image, createdKey: time.Now().UTC().Format(time.RFC3339)},

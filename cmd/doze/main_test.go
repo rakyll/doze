@@ -1,6 +1,7 @@
 package main
 
 import (
+	"os"
 	"strings"
 	"testing"
 
@@ -60,6 +61,27 @@ func TestAtespaceInNames(t *testing.T) {
 		if want == "" {
 			want = "DOZE_PROVIDER"
 		}
+		if err := run(t.Context(), strings.Fields(line)); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: %v", line, err)
+		}
+	}
+}
+
+func TestNetworkFlag(t *testing.T) {
+	t.Setenv("DOZE_PROVIDER", "other") // so that good arguments get no further
+	dir := t.TempDir()
+	for name, content := range map[string]string{"good": "egress: {allow: [github.com]}", "bad": "egress: {deny: [github.com]}"} {
+		if err := os.WriteFile(dir+"/"+name, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for line, want := range map[string]string{
+		"create nginx --network " + dir + "/good":     "DOZE_PROVIDER",
+		"create --from v1 --network " + dir + "/good": "DOZE_PROVIDER",
+		"create nginx --network " + dir + "/bad":      "unknown field",
+		"create nginx --network " + dir + "/none":     "no such file",
+		"create nginx --network=":                     "no such file",
+	} {
 		if err := run(t.Context(), strings.Fields(line)); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: %v", line, err)
 		}

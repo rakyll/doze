@@ -33,6 +33,7 @@ doze exec dev -- go version            # wakes it up first
 doze create nginx --name web-1         # create an actor
 doze create alpine -- sleep 1000       # run your own command
 doze create nginx --resume             # create one and start it right away
+doze create node:24 --network net.yaml # let it connect to some hosts
 doze ls                                # list actors
 doze capacity --cpu 2 --memory 4Gi     # is there room for a new actor?
 doze exec web-1                        # open a shell, resuming the actor if needed
@@ -51,6 +52,25 @@ doze delete 'web-*'                    # delete, after asking
 `exec` and `cp` start a paused actor, and leave it running. `cp` follows the rules of `cp -r`. It uses `sh` and `tar` in the actor, and `base64` to copy from it, so the image must have them.
 
 Run `doze help` for all the flags.
+
+### Network access
+
+New actors have no network access. To let one connect to some hosts, list them in a file, and pass it to `doze create` with `--network`:
+
+```yaml
+egress:
+  allow:
+    - github.com
+    - "*.npmjs.org"
+```
+
+- It works with all providers, and allows HTTPS on port 443 to these hosts.
+- `*.npmjs.org` doesn't include `npmjs.org` itself. On Agent Substrate, it only covers one level, such as `registry.npmjs.org`.
+- `"*"` on its own allows every host. On Agent Substrate, that is still only HTTP on port 80 and TLS on port 443.
+- IP addresses, ports and deny lists aren't supported.
+- The policy can't be changed after `create`.
+
+Some providers allow a little more: Tensorlake opens every port of these hosts, and E2B also allows plain HTTP to them, and all traffic to the DNS server 8.8.8.8. On E2B, the image's program first starts while its template is built, before the policy applies.
 
 ## Providers
 

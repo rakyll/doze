@@ -24,8 +24,9 @@ const usage = `Manage resumable sandboxes, called actors, on Agent Substrate, E2
 Tensorlake and Vercel Sandbox.
 
   doze create <image> [--cpu 1] [--memory 1Gi] [--name web]
-                     [--keep rootfs|memory|workspace] [--resume] [-- command...]
-  doze create --from <tag> [--name web] [--resume]
+                     [--keep rootfs|memory|workspace] [--network policy.yaml]
+                     [--resume] [-- command...]
+  doze create --from <tag> [--name web] [--network policy.yaml] [--resume]
   doze ls
   doze capacity [--cpu 1] [--memory 1Gi]   is there room for a new actor?
   doze exec    <name> [--env NAME=value] [-- command...]
@@ -45,6 +46,13 @@ start a shell, such as alpine or golang, sit idle.
 --keep is what a pause saves: rootfs (all files, the default), memory (all files
 and running processes) or workspace (only /workspace). Without memory, the
 actor's program starts over with every resume.
+New actors have no network access. --network takes a YAML file with the hosts
+that an actor can connect to, with HTTPS on port 443:
+  egress:
+    allow:
+    - github.com
+    - "*.npmjs.org"
+"*" on its own allows every host. A policy can't be changed later.
 With no command, exec opens a shell.
 cp follows the rules of cp -r: it copies into the destination if that is a
 directory, and otherwise to that name. dir/. copies what is in dir.
@@ -105,6 +113,7 @@ func run(ctx context.Context, args []string) error {
 	fs.StringVar(&kubeContext, "context", "", "Kubernetes context (default: the current one)")
 	var spec provider.Spec
 	var yes, deleteTag bool
+	var network string
 	var env []string
 	switch cmd {
 	case "create":
@@ -113,6 +122,7 @@ func run(ctx context.Context, args []string) error {
 		fs.StringVar(&spec.Keep, "keep", "rootfs", "what survives a pause: memory (all files and running processes), rootfs (all files), or workspace (only /workspace)")
 		fs.StringVar(&spec.Name, "name", "", "actor name, or atespace/name (default: from the image)")
 		fs.StringVar(&spec.From, "from", "", "start from a tag instead of an image, with its settings")
+		fs.StringVar(&network, "network", "", "YAML file with the hosts the actor can connect to (default: none)")
 		fs.BoolVar(&spec.Resume, "resume", false, "resume the actor right after creating it")
 	case "capacity":
 		fs.StringVar(&spec.CPU, "cpu", "1", "CPU limit of the new actor, such as 500m or 2")
@@ -193,6 +203,11 @@ func run(ctx context.Context, args []string) error {
 	if cmd == "create" {
 		if spec.From == "" {
 			spec.Image = rest[0]
+		}
+		if fs.Changed("network") {
+			if spec.Network, err = provider.ReadNetwork(network); err != nil {
+				return fmt.Errorf("--network: %w", err)
+			}
 		}
 	}
 	if cmd == "create" || cmd == "capacity" {

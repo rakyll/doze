@@ -230,6 +230,12 @@ func TestVercel(t *testing.T) {
 	providertest.CheckLifecycle(t, c, f, out, s, 2)
 }
 
+func TestNetwork(t *testing.T) {
+	c, f, _ := setup(t)
+	providertest.CheckNetwork(t, c, providertest.Spec("app:1", ""), func(name string) any { return f.Sandboxes["doze-t--"+name].Create["networkPolicy"] },
+		`{"mode":"deny-all"}`, `{"allowedDomains":["*.b.com","a.com"],"mode":"custom"}`, `{"mode":"allow-all"}`)
+}
+
 func TestSize(t *testing.T) {
 	providertest.CheckSizes(t, size, map[string]string{"1 1Gi": "1 1Gi", "500m 1Gi": "1 2Gi", "1 2Gi": "1 2Gi", "1 3Gi": "2 4Gi", "3 1Gi": "4 8Gi", "2 5Gi": "4 8Gi"})
 }

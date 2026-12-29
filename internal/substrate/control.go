@@ -76,6 +76,24 @@ func (s *controlAPI) Create(ctx context.Context, name, template, tag string) err
 	return err
 }
 
+func (s *controlAPI) Allow(ctx context.Context, name string, n provider.Network) error {
+	_, err := s.control.CreateActorEgressPolicy(ctx, &ateapipb.CreateActorEgressPolicyRequest{Actor: s.ref(name),
+		EgressPolicy: &ateapipb.EgressPolicy{Metadata: &ateapipb.ResourceMetadata{Atespace: s.atespace, Name: "default"}, Rules: egressRules(n)}})
+	return err
+}
+
+// egressRules passes TLS through as it is. An https rule would decrypt it, and
+// need the image to trust the cluster's certificate.
+func egressRules(n provider.Network) []*ateapipb.EgressRule {
+	tls := func(hosts ...string) *ateapipb.EgressRule {
+		return &ateapipb.EgressRule{TlsPassthrough: &ateapipb.TlsPassthroughRule{Hostnames: hosts, Ports: &ateapipb.Ports{Numbers: []int32{443}}}}
+	}
+	if n.Any { // Substrate has nothing but HTTP and TLS
+		return []*ateapipb.EgressRule{tls("*"), {Http: &ateapipb.HttpRule{Hostnames: []string{"*"}}}}
+	}
+	return []*ateapipb.EgressRule{tls(n.Hosts...)}
+}
+
 func (s *controlAPI) Tags(ctx context.Context, atespace string) ([]*ateapipb.Tag, error) {
 	return all(func(o *ateapipb.ListOptions) ([]*ateapipb.Tag, string, error) {
 		r, err := s.control.ListTags(ctx, &ateapipb.ListTagsRequest{Atespace: atespace, Options: o})

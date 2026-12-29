@@ -35,6 +35,8 @@ type fake struct {
 	rescued   bool
 	elsewhere bool               // another atespace has an actor
 	workers   []*ateapipb.Worker // instead of one that is empty
+	allowed   map[string]provider.Network
+	noPolicy  bool // policies can't be made
 }
 
 func (f *fake) set(name string, s ateapipb.ActorState) error {
@@ -108,6 +110,17 @@ func (f *fake) Create(_ context.Context, name, tmpl, tag string) error {
 	return nil
 }
 
+func (f *fake) Allow(_ context.Context, name string, n provider.Network) error {
+	if f.noPolicy {
+		return errors.New("policy refused")
+	}
+	if f.actors[name] != suspended {
+		return errors.New("too late: the actor may have run without its policy")
+	}
+	f.allowed[name] = n
+	return nil
+}
+
 func (f *fake) Resume(_ context.Context, name string) error {
 	if name == f.stuck {
 		return errors.New("no free worker")
@@ -141,7 +154,7 @@ func (f *fake) Delete(_ context.Context, name string) error {
 }
 
 func setup(actors map[string]ateapipb.ActorState) (*cli.Commands, *fake, *bytes.Buffer) {
-	f, out := &fake{actors: actors}, &bytes.Buffer{}
+	f, out := &fake{actors: actors, allowed: map[string]provider.Network{}}, &bytes.Buffer{}
 	return &cli.Commands{Provider: &Provider{api: f, atespace: "t"}, Atespace: "t", Out: out, ErrOut: out}, f, out
 }
 
@@ -203,6 +216,33 @@ func TestCapacity(t *testing.T) {
 			!tc.want && (err != provider.ExitCode(1) || !strings.HasPrefix(out.String(), "full")) {
 			t.Errorf("%s: %v, %s", name, err, out)
 		}
+	}
+}
+
+func TestNetwork(t *testing.T) {
+	c, f, out := setup(map[string]ateapipb.ActorState{})
+	create := func(name string, n provider.Network) error {
+		return c.Create(t.Context(), provider.Spec{Image: "x", Name: name, CPU: "1", Memory: "1Gi", Resume: true, Network: n})
+	}
+	some := provider.Network{Hosts: []string{"*.b.com", "a.com"}}
+	for name, n := range map[string]provider.Network{"none": {}, "some": some, "all": {Any: true}} {
+		if err := create(name, n); err != nil {
+			t.Fatal(err, out)
+		}
+	}
+	if want := map[string]provider.Network{"some": some, "all": {Any: true}}; !reflect.DeepEqual(f.allowed, want) {
+		t.Fatal(f.allowed)
+	}
+	f.noPolicy = true
+	if err := create("left", some); err == nil || !strings.Contains(out.String(), "policy refused") || len(f.actors) != 3 {
+		t.Fatal("kept an actor without its policy", err, f.actors)
+	}
+	rules := egressRules(some)
+	if r := rules[0].GetTlsPassthrough(); len(rules) != 1 || !reflect.DeepEqual(r.GetHostnames(), some.Hosts) || !reflect.DeepEqual(r.GetPorts().GetNumbers(), []int32{443}) {
+		t.Fatal(rules)
+	}
+	if rules := egressRules(provider.Network{Any: true}); len(rules) != 2 || rules[1].GetHttp().GetHostnames()[0] != "*" {
+		t.Fatal(rules)
 	}
 }
 

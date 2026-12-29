@@ -165,6 +165,20 @@ func size(cpu, mem int64) (int64, int64) {
 	return max(cpu, 125), max(provider.RoundUp(mem, 1<<20), 128<<20)
 }
 
+// outbound returns the policy for a new sandbox. Every session of it has the
+// same one.
+func outbound(n provider.Network) *modalsdk.OutboundPolicy {
+	if n.Any {
+		return nil
+	}
+	p := &modalsdk.OutboundPolicy{}
+	if len(n.Hosts) > 0 {
+		p.Routes = append(p.Routes, modalsdk.OutboundRouteTLS{Domains: n.Hosts})
+	}
+	p.Routes = append(p.Routes, modalsdk.OutboundRouteAny{Redirect: modalsdk.OutboundBlock{}})
+	return p
+}
+
 func (m *Provider) Prepare(ctx context.Context, s provider.Spec) (create func(context.Context, string) error, idle bool, err error) {
 	cpu, mem, err := s.Fit(m.log, "Modal", "rootfs", size)
 	if err != nil {
@@ -210,6 +224,7 @@ func (m *Provider) Prepare(ctx context.Context, s provider.Spec) (create func(co
 			CPU:     float64(cpu) / 1000, CPULimit: float64(cpu) / 1000,
 			MemoryMiB: int(mem >> 20), MemoryLimitMiB: int(mem >> 20),
 			Tags:                   map[string]string{imageTag: label},
+			OutboundPolicy:         outbound(s.Network),
 			ExperimentalPersistent: true,
 			ExperimentalOptions: map[string]any{
 				"persistent_sandbox_session_timeout": seconds,

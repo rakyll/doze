@@ -136,6 +136,15 @@ func size(cpu, mem int64) (int64, int64) {
 	return max(cpu, (mem*1000+8<<30-1)/(8<<30)), mem
 }
 
+// network returns the firewall for a new sandbox.
+func network(n provider.Network) map[string]any {
+	if len(n.Hosts) > 0 {
+		// With internet access, only these hosts and DNS are open.
+		return map[string]any{"allow_internet_access": true, "allow_out": n.Hosts}
+	}
+	return map[string]any{"allow_internet_access": n.Any}
+}
+
 func (t *Provider) Prepare(ctx context.Context, s provider.Spec) (create func(context.Context, string) error, idle bool, err error) {
 	cpu, mem, err := s.Fit(t.log, "Tensorlake", "memory", size)
 	if err != nil {
@@ -163,6 +172,7 @@ func (t *Provider) Prepare(ctx context.Context, s provider.Spec) (create func(co
 			"resources":    map[string]any{"cpus": float64(cpu) / 1000, "memory_mb": mem >> 20},
 			"timeout_secs": 0, // stay up for as long as the plan allows
 			"auto_resume":  false,
+			"network":      network(s.Network),
 		}
 		if len(s.Command) > 0 {
 			in["entrypoint"] = s.Command

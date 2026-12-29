@@ -32,6 +32,8 @@ type api interface {
 	Get(ctx context.Context, name string) (*ateapipb.Actor, error)
 	// Create starts from the snapshot in tag, unless that is empty.
 	Create(ctx context.Context, name, template, tag string) error
+	// Allow lets an actor without an egress policy connect to what n has.
+	Allow(ctx context.Context, name string, n provider.Network) error
 	Resume(ctx context.Context, name string) error
 	Suspend(ctx context.Context, name string) error
 	// Revert takes a back to its last durable snapshot, suspended. It fails with
@@ -157,7 +159,21 @@ func (p *Provider) Prepare(ctx context.Context, s provider.Spec) (create func(co
 			return nil, false, err
 		}
 	}
-	return func(ctx context.Context, name string) error { return p.api.Create(ctx, name, tmpl, s.From) }, idle, nil
+	return func(ctx context.Context, name string) error {
+		if err := p.api.Create(ctx, name, tmpl, s.From); err != nil {
+			return err
+		}
+		if !s.Network.Any && len(s.Network.Hosts) == 0 {
+			return nil // without a policy, Substrate blocks everything
+		}
+		err := p.api.Allow(ctx, name, s.Network)
+		if err == nil {
+			return nil
+		}
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 20*time.Second)
+		defer cancel()
+		return errors.Join(fmt.Errorf("could not set the network policy: %w", err), p.api.Delete(ctx, name))
+	}, idle, nil
 }
 
 // checkFits fails when no worker could ever hold the actor, even an empty one.

@@ -96,6 +96,7 @@ func (f *fake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			f.t.Error("E2B would delete this sandbox when its time is up", in)
 		}
 		s := add(in["metadata"])
+		s["network"] = in["network"]
 		if f.racer {
 			add(in["metadata"])
 		}
@@ -287,6 +288,15 @@ func TestE2BLifecycle(t *testing.T) {
 	if err := c.Delete(ctx, []string{"*"}, true, nil); err != nil || len(f.sandboxes) != 2 {
 		t.Fatal("touched sandboxes that aren't its own", err, f.sandboxes)
 	}
+}
+
+func TestE2BNetwork(t *testing.T) {
+	c, f, _ := setup(t)
+	s := providertest.Spec(providertest.PushImage(t, v1.Config{}), "")
+	providertest.CheckNetwork(t, c, s, func(string) any { return f.sandboxes[0]["network"] },
+		`{"allowPublicTraffic":false,"denyOut":["0.0.0.0/0"]}`,
+		`{"allowOut":["*.b.com","a.com"],"allowPublicTraffic":false,"denyOut":["0.0.0.0/0"]}`,
+		`{"allowPublicTraffic":false}`)
 }
 
 func TestE2BBuilds(t *testing.T) {
